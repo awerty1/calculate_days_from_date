@@ -57,6 +57,21 @@ class MessageFormatter:
         """Message about incorrect input"""
         return f"{Fore.RED}Invalid input choice({input_choice}). Please enter M or F.{Style.RESET_ALL}"
 
+    def invalid_date_format(self, date_str):
+        """Message about an invalid date format"""
+        return (
+            f"{Fore.RED}Invalid date format: {Fore.BLUE}{date_str}{Fore.RED}.{Fore.RESET} "
+            f"{Fore.RED}Please provide a date in the format "
+            f"'{Fore.BLUE}YYYY-MM-DD{Fore.RED}'{Fore.RESET}"
+        )
+
+    def date_overflow(self, start_date):
+        """Message about a date calculation overflow"""
+        return (
+            f"{Fore.RED}The result exceeds the maximum or minimum date value "
+            f"that can be represented {Fore.BLUE}{start_date}{Fore.RESET}"
+        )
+
     def mode_selection_prompt(self):
         """Mode selection message"""
         return "Do you want to input manually (M) or from a file (F)? (or 'Q' to quit): "

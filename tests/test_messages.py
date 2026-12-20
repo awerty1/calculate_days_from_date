@@ -45,6 +45,27 @@ class TestMessageFormatterStaticTexts(unittest.TestCase):
             f"{Fore.RED}Invalid input choice(X). Please enter M or F.{RESET_ALL}",
         )
 
+    def test_invalid_date_format(self):
+        expected = (
+            f"{Fore.RED}Invalid date format: {Fore.BLUE}2023/07/30{Fore.RED}.{RESET} "
+            f"{Fore.RED}Please provide a date in the format "
+            f"'{Fore.BLUE}YYYY-MM-DD{Fore.RED}'{RESET}"
+        )
+        self.assertEqual(
+            self.msg.invalid_date_format("2023/07/30"),
+            expected,
+        )
+
+    def test_date_overflow(self):
+        expected = (
+            f"{Fore.RED}The result exceeds the maximum or minimum date value "
+            f"that can be represented {Fore.BLUE}9999-12-31{RESET}"
+        )
+        self.assertEqual(
+            self.msg.date_overflow("9999-12-31"),
+            expected,
+        )
+
     def test_mode_selection_prompt(self):
         self.assertEqual(
             self.msg.mode_selection_prompt(),

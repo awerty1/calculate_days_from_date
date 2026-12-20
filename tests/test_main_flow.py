@@ -15,6 +15,7 @@ import main as main_module
 YELLOW = Fore.YELLOW
 RED = Fore.RED
 GREEN = Fore.GREEN
+BLUE = Fore.BLUE
 RESET = Fore.RESET
 RESET_ALL = Style.RESET_ALL
 STYLED_HASH = Style.BRIGHT + Fore.WHITE + "#"
@@ -254,7 +255,7 @@ class TestMainFlowCharacterization(unittest.TestCase):
             ", ".join(event["description"] for event in events),
         ]
 
-        with patch("date_utils.date", FixedDate), patch(
+        with patch("main.date", FixedDate), patch(
             "file_utils.date", FixedDate
         ):
             stdout = self._run_main(inputs)
@@ -303,7 +304,7 @@ class TestMainFlowCharacterization(unittest.TestCase):
             descriptions=["Alpha desc", "Beta desc"],
         )
 
-        with patch("date_utils.date", FixedDate), patch(
+        with patch("main.date", FixedDate), patch(
             "file_utils.date", FixedDate
         ), patch.object(main_module, "date_calculation", fake_config):
             stdout = self._run_main(["F"])
@@ -352,6 +353,59 @@ class TestMainFlowCharacterization(unittest.TestCase):
         self.assertTrue(os.path.isfile(report_path))
         with open(report_path, encoding="utf-8") as report_file:
             self.assertEqual(report_file.read(), expected_report)
+
+    def test_invalid_date_prints_message_without_traceback(self):
+        # A bad date must be reported through MessageFormatter and end the run,
+        # like the previous implementation returned None after printing an error.
+        fake_config = SimpleNamespace(
+            start_dates=["2026/06/10"],
+            num_days_list=[8],
+            titles=["alpha"],
+            descriptions=["Alpha desc"],
+        )
+
+        with patch("main.date", FixedDate), patch(
+            "file_utils.date", FixedDate
+        ), patch.object(main_module, "date_calculation", fake_config):
+            stdout = self._run_main(["F"])
+
+        expected_stdout = warning_text() + "\n"
+        expected_stdout += (
+            f"{RED}Invalid date format: {BLUE}2026/06/10{RED}.{RESET} "
+            f"{RED}Please provide a date in the format "
+            f"'{BLUE}YYYY-MM-DD{RED}'{RESET}\n"
+        )
+
+        self.assertEqual(stdout, expected_stdout)
+        report_path = self._report_path()
+        self.assertTrue(os.path.isfile(report_path))
+        with open(report_path, encoding="utf-8") as report_file:
+            self.assertEqual(report_file.read(), "")
+
+    def test_date_overflow_prints_message_without_traceback(self):
+        fake_config = SimpleNamespace(
+            start_dates=["9999-12-31"],
+            num_days_list=[1],
+            titles=["alpha"],
+            descriptions=["Alpha desc"],
+        )
+
+        with patch("main.date", FixedDate), patch(
+            "file_utils.date", FixedDate
+        ), patch.object(main_module, "date_calculation", fake_config):
+            stdout = self._run_main(["F"])
+
+        expected_stdout = warning_text() + "\n"
+        expected_stdout += (
+            f"{RED}The result exceeds the maximum or minimum date value "
+            f"that can be represented {BLUE}9999-12-31{RESET}\n"
+        )
+
+        self.assertEqual(stdout, expected_stdout)
+        report_path = self._report_path()
+        self.assertTrue(os.path.isfile(report_path))
+        with open(report_path, encoding="utf-8") as report_file:
+            self.assertEqual(report_file.read(), "")
 
 
 if __name__ == "__main__":

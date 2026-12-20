@@ -1,7 +1,9 @@
 from colorama import init, Fore, Style
 init(autoreset=True)
 
-import date_utils
+from datetime import date
+
+import domain
 import file_utils
 import date_calculation
 import date_calculation_example
@@ -35,16 +37,16 @@ def main():
 
     elif input_choice.upper() == "F":
         # 4 github
-        start_dates = date_calculation_example.start_dates
-        num_days_list = date_calculation_example.num_days_list
-        titles = date_calculation_example.titles
-        descriptions = date_calculation_example.descriptions
+        # start_dates = date_calculation_example.start_dates
+        # num_days_list = date_calculation_example.num_days_list
+        # titles = date_calculation_example.titles
+        # descriptions = date_calculation_example.descriptions
 
         # You can delete this code
-        # start_dates = date_calculation.start_dates
-        # num_days_list = date_calculation.num_days_list
-        # titles = date_calculation.titles
-        # descriptions = date_calculation.descriptions
+        start_dates = date_calculation.start_dates
+        num_days_list = date_calculation.num_days_list
+        titles = date_calculation.titles
+        descriptions = date_calculation.descriptions
     else:
         print(msg.invalid_input(input_choice))
         return
@@ -54,42 +56,59 @@ def main():
 
     # Open the file for writing
     with open(output_filename, 'w', encoding='utf-8') as output_file:
-        result_dates = date_utils.add_days(start_dates, num_days_list)
+        try:
+            events = [
+                domain.Event(
+                    title=title,
+                    description=description,
+                    start_date=domain.parse_date(start_date_str),
+                    num_days=num_day,
+                )
+                for start_date_str, num_day, title, description in zip(
+                    start_dates, num_days_list, titles, descriptions)
+            ]
+            today = date.today()
+            results = domain.calculate_events(events, today)
+        except domain.InvalidDateError as error:
+            print(msg.invalid_date_format(error.date_str))
+            return
+        except domain.DateOverflowError as error:
+            print(msg.date_overflow(error.start_date))
+            return
 
-        if result_dates is not None:
-            for start_date_str, result_date, num_day, title, description in zip(
-                    start_dates, result_dates, num_days_list, titles, descriptions):
+        for result in results:
+            event = result.event
+            start_date_str = event.start_date.isoformat()
+            result_date = result.target_date.isoformat()
+            hash_symbols = msg.create_hash_symbols(event.title)
 
-                days_passed = date_utils.count_days(start_date_str)
-                days_remaining = num_day - days_passed
-                hash_symbols = msg.create_hash_symbols(title)
+            print(msg.event_header(event.title, hash_symbols['console']['top']))
+            print(msg.event_description(event.description))
+            print(msg.event_details(
+                event.num_days, start_date_str, result_date, result.days_since_start))
 
-                if days_passed is not None:
-                    print(msg.event_header(title, hash_symbols['console']['top']))
-                    print(msg.event_description(description))  # new output 4 description
-                    print(msg.event_details(num_day, start_date_str, result_date, days_passed))
+            # Write to file
+            output_file.write(f"\n{hash_symbols['file']['top']} {event.title} {hash_symbols['file']['top']}\n")
+            output_file.write(f"Description: {event.description}\n")
+            output_file.write(msg.event_datails_file(
+                event.num_days, start_date_str, result_date, result.days_since_start))
 
-                    # Write to file
-                    output_file.write(f"\n{hash_symbols['file']['top']} {title} {hash_symbols['file']['top']}\n")
-                    output_file.write(f"Description: {description}\n")  # description to file
-                    output_file.write(msg.event_datails_file(num_day, start_date_str, result_date, days_passed))
+            if result.status == domain.RemainingStatus.SOON:
+                console_msg, file_msg = msg.days_remaining_soon(
+                    result_date, result.days_until)
+            elif result.status == domain.RemainingStatus.PASSED:
+                console_msg, file_msg = msg.days_passed(
+                    result_date, result.days_until)
+            else:
+                console_msg, file_msg = msg.days_remaining_long()
 
-                    if days_remaining is not None and 0 <= days_remaining <= 5:
-                        console_msg, file_msg = msg.days_remaining_soon(result_date, days_remaining)
-                    elif days_remaining is not None and days_remaining < 0:
-                        console_msg, file_msg = msg.days_passed(result_date, days_remaining)
-                    elif days_remaining is None:
-                        console_msg, file_msg = msg.days_remaining_error(days_remaining)
-                    else:
-                        console_msg, file_msg = msg.days_remaining_long()
+            print(console_msg)
+            output_file.write(f"{file_msg}\n")
 
-                    print(console_msg)
-                    output_file.write(f"{file_msg}\n")
-
-                    print(msg.payment_reminder())
-                    print(msg.event_footer(hash_symbols['console']['bottom']))
-                    output_file.write(msg.payment_reminder("\n"))
-                    output_file.write(f"{hash_symbols['file']['bottom']}\n")
+            print(msg.payment_reminder())
+            print(msg.event_footer(hash_symbols['console']['bottom']))
+            output_file.write(msg.payment_reminder("\n"))
+            output_file.write(f"{hash_symbols['file']['bottom']}\n")
 
 
 if __name__ == '__main__':
