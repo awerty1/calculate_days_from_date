@@ -22,13 +22,6 @@ STYLED_HASH = Style.BRIGHT + Fore.WHITE + "#"
 REMINDER = "Don't forget to pay, otherwise you'll become poorer"
 
 
-class FixedDate(date):
-    # Freeze "today" so all expected dates and day counts are deterministic.
-    @classmethod
-    def today(cls):
-        return cls(2026, 6, 15)
-
-
 # Expected output is built explicitly here rather than by calling MessageFormatter.
 # These helpers are an independent characterization baseline for the refactoring:
 # if production formatting changes, the assertion fails instead of silently matching.
@@ -176,9 +169,10 @@ class TestMainFlowCharacterization(unittest.TestCase):
         os.chdir(self._old_cwd)
         self._tmp.cleanup()
 
-    def _run_main(self, inputs):
+    def _run_main(self, inputs, today=date(2026, 6, 15)):
         # main() is called directly, so the final "Press Enter" input from
         # the __main__ block must not run. Any extra input() call fails the test.
+        # Passing today keeps dates deterministic without touching date.today().
         iterator = iter(inputs)
 
         def fake_input(prompt=""):
@@ -190,7 +184,7 @@ class TestMainFlowCharacterization(unittest.TestCase):
         output = io.StringIO()
         with patch("builtins.input", side_effect=fake_input):
             with contextlib.redirect_stdout(output):
-                main_module.main()
+                main_module.main(today=today)
         return output.getvalue()
 
     def _report_path(self):
@@ -255,10 +249,7 @@ class TestMainFlowCharacterization(unittest.TestCase):
             ", ".join(event["description"] for event in events),
         ]
 
-        with patch("main.date", FixedDate), patch(
-            "file_utils.date", FixedDate
-        ):
-            stdout = self._run_main(inputs)
+        stdout = self._run_main(inputs)
 
         expected_stdout = (
             warning_text()
@@ -304,10 +295,8 @@ class TestMainFlowCharacterization(unittest.TestCase):
             descriptions=["Alpha desc", "Beta desc"],
         )
 
-        with patch("main.date", FixedDate), patch(
-            "file_utils.date", FixedDate
-        ), patch.object(main_module, "date_calculation", fake_config):
-            stdout = self._run_main(["F"])
+        with patch.object(main_module, "date_calculation", fake_config):
+            stdout = self._run_main(["F"], today=date(2026, 6, 15))
 
         expected_stdout = warning_text() + "\n"
         expected_stdout += expected_console_event(
@@ -364,9 +353,7 @@ class TestMainFlowCharacterization(unittest.TestCase):
             descriptions=["Alpha desc"],
         )
 
-        with patch("main.date", FixedDate), patch(
-            "file_utils.date", FixedDate
-        ), patch.object(main_module, "date_calculation", fake_config):
+        with patch.object(main_module, "date_calculation", fake_config):
             stdout = self._run_main(["F"])
 
         expected_stdout = warning_text() + "\n"
@@ -377,10 +364,8 @@ class TestMainFlowCharacterization(unittest.TestCase):
         )
 
         self.assertEqual(stdout, expected_stdout)
-        report_path = self._report_path()
-        self.assertTrue(os.path.isfile(report_path))
-        with open(report_path, encoding="utf-8") as report_file:
-            self.assertEqual(report_file.read(), "")
+        # Validation fails before a report filename/file is created.
+        self.assertFalse(os.path.exists(self._report_path()))
 
     def test_date_overflow_prints_message_without_traceback(self):
         fake_config = SimpleNamespace(
@@ -390,9 +375,7 @@ class TestMainFlowCharacterization(unittest.TestCase):
             descriptions=["Alpha desc"],
         )
 
-        with patch("main.date", FixedDate), patch(
-            "file_utils.date", FixedDate
-        ), patch.object(main_module, "date_calculation", fake_config):
+        with patch.object(main_module, "date_calculation", fake_config):
             stdout = self._run_main(["F"])
 
         expected_stdout = warning_text() + "\n"
@@ -402,10 +385,78 @@ class TestMainFlowCharacterization(unittest.TestCase):
         )
 
         self.assertEqual(stdout, expected_stdout)
-        report_path = self._report_path()
-        self.assertTrue(os.path.isfile(report_path))
-        with open(report_path, encoding="utf-8") as report_file:
-            self.assertEqual(report_file.read(), "")
+        # Overflow is detected during calculation, before the report is written.
+        self.assertFalse(os.path.exists(self._report_path()))
+
+    def test_config_error_prints_message_without_traceback(self):
+        fake_config = SimpleNamespace(
+            start_dates=["2026-06-10"],
+            num_days_list=[8],
+            titles=["alpha"],
+        )
+
+        with patch.object(main_module, "date_calculation", fake_config):
+            stdout = self._run_main(["F"])
+
+        expected_stdout = warning_text() + "\n"
+        expected_stdout += (
+            f"{RED}Config error: Missing required config attributes: "
+            f"descriptions{RESET}\n"
+        )
+        self.assertEqual(stdout, expected_stdout)
+        self.assertFalse(os.path.exists(self._report_path()))
+
+    def test_config_length_mismatch_prints_message(self):
+        fake_config = SimpleNamespace(
+            start_dates=["2026-06-10", "2026-06-01"],
+            num_days_list=[8],
+            titles=["alpha"],
+            descriptions=["Alpha desc"],
+        )
+
+        with patch.object(main_module, "date_calculation", fake_config):
+            stdout = self._run_main(["F"])
+
+        expected_stdout = warning_text() + "\n"
+        expected_stdout += (
+            f"{RED}Config error: Config lists must have equal length: "
+            f"start_dates=2, num_days_list=1, titles=1, descriptions=1"
+            f"{RESET}\n"
+        )
+        self.assertEqual(stdout, expected_stdout)
+        self.assertFalse(os.path.exists(self._report_path()))
+
+    def test_quit_at_mode_selection(self):
+        stdout = self._run_main(["Q"])
+
+        expected_stdout = (
+            warning_text() + "\n" + f"{YELLOW}Exiting program...{RESET}\n"
+        )
+        self.assertEqual(stdout, expected_stdout)
+        self.assertFalse(os.path.exists(self._report_path()))
+
+    def test_invalid_mode_reprompts_with_warning(self):
+        stdout = self._run_main(["X", "Q"])
+
+        expected_stdout = (
+            warning_text() + "\n"
+            + warning_text() + "\n"
+            + f"{YELLOW}Exiting program...{RESET}\n"
+        )
+        self.assertEqual(stdout, expected_stdout)
+        self.assertFalse(os.path.exists(self._report_path()))
+
+    def test_manual_mode_quit_at_first_prompt(self):
+        stdout = self._run_main(["M", "Q"])
+
+        expected_stdout = (
+            warning_text() + "\n"
+            + notice_text() + "\n"
+            + f"{YELLOW}Enter 'Q' at any time to quit.{RESET}\n"
+            + f"{YELLOW}Exiting program...{RESET}\n"
+        )
+        self.assertEqual(stdout, expected_stdout)
+        self.assertFalse(os.path.exists(self._report_path()))
 
 
 if __name__ == "__main__":

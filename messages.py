@@ -1,5 +1,7 @@
 from colorama import Fore, Style
 
+from domain import RemainingStatus
+
 """ File for functions with MSGs frm main.py """
 
 #TODO add tests
@@ -56,6 +58,18 @@ class MessageFormatter:
     def invalid_input(self, input_choice):
         """Message about incorrect input"""
         return f"{Fore.RED}Invalid input choice({input_choice}). Please enter M or F.{Style.RESET_ALL}"
+
+    def config_error(self, error):
+        """Message about invalid file-based configuration"""
+        return f"{Fore.RED}Config error: {error}{Fore.RESET}"
+
+    def exiting(self):
+        """Message shown when the program exits"""
+        return f"{Fore.YELLOW}Exiting program...{Fore.RESET}"
+
+    def exit_prompt(self):
+        """Prompt to wait for Enter before closing the console"""
+        return f"Press {Fore.GREEN}\"Enter\"{Fore.RESET} for exit..."
 
     def invalid_date_format(self, date_str):
         """Message about an invalid date format"""
@@ -156,7 +170,7 @@ class MessageFormatter:
             f"{Fore.RED}{days_passed}{Fore.RESET} days have passed!"
         )
 
-    def event_datails_file(self, num_day, start_date_str, result_date, days_passed):
+    def event_details_file(self, num_day, start_date_str, result_date, days_passed):
         """Event details 4 file"""
         return (
             f"You selected {num_day} days from the date {start_date_str}{self.newline}"
@@ -242,3 +256,52 @@ class MessageFormatter:
             formatted_description += f"\n{indent}{sentence}"
 
         return formatted_description
+
+    def _status_messages(self, result):
+        """Return (console_msg, file_msg) for a calculated event result."""
+        result_date = result.target_date.isoformat()
+        if result.status == RemainingStatus.SOON:
+            return self.days_remaining_soon(result_date, result.days_until)
+        if result.status == RemainingStatus.PASSED:
+            return self.days_passed(result_date, result.days_until)
+        return self.days_remaining_long()
+
+    def console_event_block(self, result):
+        """Render the complete console block for a calculated event."""
+        event = result.event
+        start_date_str = event.start_date.isoformat()
+        result_date = result.target_date.isoformat()
+        hash_symbols = self.create_hash_symbols(event.title)
+        status_console, _ = self._status_messages(result)
+
+        return "\n".join([
+            self.event_header(event.title, hash_symbols['console']['top']),
+            self.event_description(event.description),
+            self.event_details(
+                event.num_days, start_date_str, result_date, result.days_since_start),
+            status_console,
+            self.payment_reminder(),
+            self.event_footer(hash_symbols['console']['bottom']),
+        ])
+
+    def file_event_block(self, result):
+        """Render the report-file block for a calculated event."""
+        event = result.event
+        start_date_str = event.start_date.isoformat()
+        result_date = result.target_date.isoformat()
+        hash_symbols = self.create_hash_symbols(event.title)
+        _, status_file = self._status_messages(result)
+        reminder_file = self.payment_reminder('\n')
+
+        return (
+            f"\n{hash_symbols['file']['top']} {event.title} {hash_symbols['file']['top']}\n"
+            f"Description: {event.description}\n"
+            f"{self.event_details_file(event.num_days, start_date_str, result_date, result.days_since_start)}"
+            f"{status_file}\n"
+            f"{reminder_file}"
+            f"{hash_symbols['file']['bottom']}\n"
+        )
+
+    def file_report(self, results):
+        """Render the complete report file content for all results."""
+        return "".join(self.file_event_block(result) for result in results)
