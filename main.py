@@ -26,12 +26,13 @@ def main():
         print(f"{Fore.YELLOW}Exiting program...{Fore.RESET}")
         return
 
+    events = None
     if input_choice.upper() == "M":
         print(msg.manual_mode_notice())
-        start_dates, num_days_list, titles, descriptions = input_manual()
+        events = input_manual()
 
         # Check for quit
-        if start_dates is None:
+        if events is None:
             print(f"{Fore.YELLOW}Exiting program...{Fore.RESET}")
             return
 
@@ -57,16 +58,17 @@ def main():
     # Open the file for writing
     with open(output_filename, 'w', encoding='utf-8') as output_file:
         try:
-            events = [
-                domain.Event(
-                    title=title,
-                    description=description,
-                    start_date=domain.parse_date(start_date_str),
-                    num_days=num_day,
-                )
-                for start_date_str, num_day, title, description in zip(
-                    start_dates, num_days_list, titles, descriptions)
-            ]
+            if events is None:
+                events = [
+                    domain.Event(
+                        title=title,
+                        description=description,
+                        start_date=domain.parse_date(start_date_str),
+                        num_days=num_day,
+                    )
+                    for start_date_str, num_day, title, description in zip(
+                        start_dates, num_days_list, titles, descriptions)
+                ]
             today = date.today()
             results = domain.calculate_events(events, today)
         except domain.InvalidDateError as error:

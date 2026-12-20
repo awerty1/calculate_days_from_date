@@ -72,6 +72,79 @@ class TestMessageFormatterStaticTexts(unittest.TestCase):
             "Do you want to input manually (M) or from a file (F)? (or 'Q' to quit): ",
         )
 
+    def test_manual_quit_hint(self):
+        self.assertEqual(
+            self.msg.manual_quit_hint(),
+            f"{Fore.YELLOW}Enter 'Q' at any time to quit.{RESET}",
+        )
+
+    def test_input_start_date_prompt(self):
+        expected = (
+            f"Enter a list of start dates {Fore.GREEN}(YYYY-MM-DD){RESET}, "
+            f"separated by a comma{Fore.GREEN}(,){RESET} "
+            f"(or '{Fore.RED}Q{RESET}' to quit): "
+        )
+        self.assertEqual(self.msg.input_start_date_prompt(), expected)
+
+    def test_input_num_days_prompt(self):
+        expected = (
+            f"Enter a list of numbers of days, separated by a comma{Fore.GREEN}(,){RESET} "
+            f"(or '{Fore.RED}Q{RESET}' to quit): "
+        )
+        self.assertEqual(self.msg.input_num_days_prompt(), expected)
+
+    def test_input_titles_prompt(self):
+        expected = (
+            f"Enter a list of titles, separated by a comma(,) "
+            f"(or '{Fore.RED}Q{RESET}' to quit): "
+        )
+        self.assertEqual(self.msg.input_titles_prompt(), expected)
+
+    def test_input_descriptions_prompt(self):
+        expected = (
+            f"Enter a list of descriptions, separated by a comma(,) "
+            f"(or '{Fore.RED}Q{RESET}' to quit): "
+        )
+        self.assertEqual(self.msg.input_descriptions_prompt(), expected)
+
+    def test_invalid_manual_date(self):
+        expected = (
+            f"{Fore.RED}Invalid date format: {Fore.BLUE}2025/01/01{RESET}. "
+            f"Please enter dates in the correct format "
+            f"{Fore.BLUE}(YYYY-MM-DD){RESET}."
+        )
+        self.assertEqual(self.msg.invalid_manual_date("2025/01/01"), expected)
+
+    def test_invalid_num_days(self):
+        expected = (
+            f"{Fore.RED}Invalid input format: {Fore.BLUE}bad{RESET}. "
+            f"Please enter numbers only.{RESET}"
+        )
+        self.assertEqual(self.msg.invalid_num_days("bad"), expected)
+
+    def test_invalid_titles(self):
+        expected = (
+            f"{Fore.RED}Invalid input: {Fore.BLUE}['Title 1', '']{RESET}{Fore.RED}. "
+            f"Please enter non-empty titles.{RESET}"
+        )
+        self.assertEqual(
+            self.msg.invalid_titles(["Title 1", ""]),
+            expected,
+        )
+
+    def test_invalid_list_lengths(self):
+        expected = (
+            f"{Fore.RED}Invalid input, length of start_dates:{RESET}{Fore.BLUE}2{RESET}"
+            f"{Fore.RED}, num_days:{RESET}{Fore.BLUE}1{RESET}"
+            f"{Fore.RED}, titles:{RESET}{Fore.BLUE}1{RESET}"
+            f"{Fore.RED}, descriptions:{RESET}{Fore.BLUE}1{RESET}"
+            f"{Fore.RED}. Number of elements in each list must be equal.{RESET}"
+        )
+        self.assertEqual(
+            self.msg.invalid_list_lengths(2, 1, 1, 1),
+            expected,
+        )
+
     def test_event_header(self):
         top = self.msg.create_hash_symbols("test")["console"]["top"]
         self.assertEqual(

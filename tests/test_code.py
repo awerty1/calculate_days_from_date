@@ -1,6 +1,8 @@
 import unittest
+from datetime import date
 from unittest.mock import patch
 
+import domain
 from input_utils import input_start_date, input_num_days, input_titles, input_descriptions, input_manual
 
 
@@ -58,54 +60,41 @@ class TestInputFunctions(unittest.TestCase):
             with patch('input_utils.input_num_days', return_value=[5]):
                 with patch('input_utils.input_titles', return_value=['Title 1']):
                     with patch('input_utils.input_descriptions', return_value=['Test description']):
-                        start_dates, num_days, titles, descriptions = input_manual()
-                        expected_start_dates = ['2022-01-01']
-                        expected_num_days = [5]
-                        expected_titles = ['Title 1']
-                        expected_description = ['Test description']
+                        events = input_manual()
 
-                        self.assertEqual(start_dates, expected_start_dates)
-                        self.assertEqual(num_days, expected_num_days)
-                        self.assertEqual(titles, expected_titles)
-                        self.assertEqual(descriptions, expected_description)
+        self.assertEqual(
+            events,
+            [
+                domain.Event(
+                    title='Title 1',
+                    description='Test description',
+                    start_date=date(2022, 1, 1),
+                    num_days=5,
+                )
+            ],
+        )
 
     def test_input_manual_quit_at_start_date(self):
         with patch('input_utils.input_start_date', return_value=None):
-            start_dates, num_days, titles, descriptions = input_manual()
-            self.assertIsNone(start_dates)
-            self.assertIsNone(num_days)
-            self.assertIsNone(titles)
-            self.assertIsNone(descriptions)
+            self.assertIsNone(input_manual())
 
     def test_input_manual_quit_at_num_days(self):
         with patch('input_utils.input_start_date', return_value=['2022-01-01']):
             with patch('input_utils.input_num_days', return_value=None):
-                start_dates, num_days, titles, descriptions = input_manual()
-                self.assertIsNone(start_dates)
-                self.assertIsNone(num_days)
-                self.assertIsNone(titles)
-                self.assertIsNone(descriptions)
+                self.assertIsNone(input_manual())
 
     def test_input_manual_quit_at_titles(self):
         with patch('input_utils.input_start_date', return_value=['2022-01-01']):
             with patch('input_utils.input_num_days', return_value=[5]):
                 with patch('input_utils.input_titles', return_value=None):
-                    start_dates, num_days, titles, descriptions = input_manual()
-                    self.assertIsNone(start_dates)
-                    self.assertIsNone(num_days)
-                    self.assertIsNone(titles)
-                    self.assertIsNone(descriptions)
+                    self.assertIsNone(input_manual())
 
     def test_input_manual_quit_at_descriptions(self):
         with patch('input_utils.input_start_date', return_value=['2022-01-01']):
             with patch('input_utils.input_num_days', return_value=[5]):
                 with patch('input_utils.input_titles', return_value=['Title 1']):
                     with patch('input_utils.input_descriptions', return_value=None):
-                        start_dates, num_days, titles, descriptions = input_manual()
-                        self.assertIsNone(start_dates)
-                        self.assertIsNone(num_days)
-                        self.assertIsNone(titles)
-                        self.assertIsNone(descriptions)
+                        self.assertIsNone(input_manual())
 
 
 if __name__ == '__main__':

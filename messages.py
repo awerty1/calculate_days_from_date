@@ -76,6 +76,73 @@ class MessageFormatter:
         """Mode selection message"""
         return "Do you want to input manually (M) or from a file (F)? (or 'Q' to quit): "
 
+    def manual_quit_hint(self):
+        """Hint that Q quits at any input prompt"""
+        return f"{Fore.YELLOW}Enter 'Q' at any time to quit.{Fore.RESET}"
+
+    def input_start_date_prompt(self):
+        """Prompt for a list of start dates"""
+        return (
+            f"Enter a list of start dates {Fore.GREEN}(YYYY-MM-DD){Fore.RESET}, "
+            f"separated by a comma{Fore.GREEN}(,){Fore.RESET} "
+            f"(or '{Fore.RED}Q{Fore.RESET}' to quit): "
+        )
+
+    def input_num_days_prompt(self):
+        """Prompt for a list of numbers of days"""
+        return (
+            f"Enter a list of numbers of days, separated by a comma{Fore.GREEN}(,){Fore.RESET} "
+            f"(or '{Fore.RED}Q{Fore.RESET}' to quit): "
+        )
+
+    def input_titles_prompt(self):
+        """Prompt for a list of titles"""
+        return (
+            f"Enter a list of titles, separated by a comma(,) "
+            f"(or '{Fore.RED}Q{Fore.RESET}' to quit): "
+        )
+
+    def input_descriptions_prompt(self):
+        """Prompt for a list of descriptions"""
+        return (
+            f"Enter a list of descriptions, separated by a comma(,) "
+            f"(or '{Fore.RED}Q{Fore.RESET}' to quit): "
+        )
+
+    def invalid_manual_date(self, date_str):
+        """Message about an invalid date during manual input"""
+        return (
+            f"{Fore.RED}Invalid date format: {Fore.BLUE}{date_str}{Fore.RESET}. "
+            f"Please enter dates in the correct format "
+            f"{Fore.BLUE}(YYYY-MM-DD){Fore.RESET}."
+        )
+
+    def invalid_num_days(self, error):
+        """Message about non-numeric days during manual input"""
+        return (
+            f"{Fore.RED}Invalid input format: {Fore.BLUE}{error}{Fore.RESET}. "
+            f"Please enter numbers only.{Fore.RESET}"
+        )
+
+    def invalid_titles(self, titles):
+        """Message about empty titles during manual input"""
+        return (
+            f"{Fore.RED}Invalid input: {Fore.BLUE}{titles}{Fore.RESET}{Fore.RED}. "
+            f"Please enter non-empty titles.{Fore.RESET}"
+        )
+
+    def invalid_list_lengths(
+        self, start_dates_count, num_days_count, titles_count, descriptions_count
+    ):
+        """Message about mismatched list lengths in manual input"""
+        return (
+            f"{Fore.RED}Invalid input, length of start_dates:{Fore.RESET}{Fore.BLUE}{start_dates_count}{Fore.RESET}"
+            f"{Fore.RED}, num_days:{Fore.RESET}{Fore.BLUE}{num_days_count}{Fore.RESET}"
+            f"{Fore.RED}, titles:{Fore.RESET}{Fore.BLUE}{titles_count}{Fore.RESET}"
+            f"{Fore.RED}, descriptions:{Fore.RESET}{Fore.BLUE}{descriptions_count}{Fore.RESET}"
+            f"{Fore.RED}. Number of elements in each list must be equal.{Fore.RESET}"
+        )
+
     def event_header(self, title, hash_symbol_top):
         """Event Title"""
         return f"\n{hash_symbol_top} {title} {hash_symbol_top}"
