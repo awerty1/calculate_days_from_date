@@ -159,6 +159,42 @@ def expected_file_event(
     )
 
 
+def expected_console_target_event(
+    title,
+    description,
+    target_date,
+    status_console,
+):
+    top = console_hash_top()
+    bottom = console_hash_bottom(title)
+    return (
+        f"\n{top} {title} {top}\n"
+        f"{console_description(description)}\n"
+        f"Target date {RED}{target_date}{RESET}\n"
+        f"{status_console}\n"
+        f"{REMINDER}\n"
+        f"{bottom}\n\n"
+    )
+
+
+def expected_file_target_event(
+    title,
+    description,
+    target_date,
+    status_file,
+):
+    top = file_hash_top()
+    bottom = file_hash_bottom(title)
+    return (
+        f"\n{top} {title} {top}\n"
+        f"Description: {description}\n"
+        f"Target date {target_date}\n"
+        f"{status_file}\n"
+        f"{REMINDER}\n"
+        f"{bottom}\n"
+    )
+
+
 class TestMainFlowCharacterization(unittest.TestCase):
     def setUp(self):
         self._old_cwd = os.getcwd()
@@ -243,6 +279,7 @@ class TestMainFlowCharacterization(unittest.TestCase):
 
         inputs = [
             "M",
+            "I",
             ", ".join(event["start"] for event in events),
             ", ".join(str(event["num"]) for event in events),
             ", ".join(event["title"] for event in events),
@@ -441,6 +478,162 @@ class TestMainFlowCharacterization(unittest.TestCase):
         expected_stdout = (
             warning_text() + "\n"
             + warning_text() + "\n"
+            + f"{YELLOW}Exiting program...{RESET}\n"
+        )
+        self.assertEqual(stdout, expected_stdout)
+        self.assertFalse(os.path.exists(self._report_path()))
+
+    def test_manual_target_mode_console_and_file_report(self):
+        events = [
+            {
+                "title": "today target",
+                "description": "First sentence. Second sentence.",
+                "target": "2026-06-15",
+                "status_console": soon_console("2026-06-15", 0),
+                "status_file": soon_file("2026-06-15", 0),
+            },
+            {
+                "title": "soon target",
+                "description": "Soon target desc",
+                "target": "2026-06-20",
+                "status_console": soon_console("2026-06-20", 5),
+                "status_file": soon_file("2026-06-20", 5),
+            },
+            {
+                "title": "long target",
+                "description": "",
+                "target": "2027-01-15",
+                "status_console": "More than 5 days left before the date",
+                "status_file": "More than 5 days left before the date",
+            },
+            {
+                "title": "passed target",
+                "description": "Passed target desc",
+                "target": "2026-06-10",
+                "status_console": passed_console("2026-06-10", 5),
+                "status_file": passed_file("2026-06-10", 5),
+            },
+        ]
+        inputs = [
+            "M",
+            "T",
+            ", ".join(event["target"] for event in events),
+            ", ".join(event["title"] for event in events),
+            ", ".join(event["description"] for event in events),
+        ]
+
+        stdout = self._run_main(inputs)
+
+        expected_stdout = (
+            warning_text()
+            + "\n"
+            + notice_text()
+            + "\n"
+            + f"{YELLOW}Enter 'Q' at any time to quit.{RESET}\n"
+        )
+        expected_report = ""
+        for event in events:
+            expected_stdout += expected_console_target_event(
+                event["title"],
+                event["description"],
+                event["target"],
+                event["status_console"],
+            )
+            expected_report += expected_file_target_event(
+                event["title"],
+                event["description"],
+                event["target"],
+                event["status_file"],
+            )
+
+        self.assertEqual(stdout, expected_stdout)
+        report_path = self._report_path()
+        self.assertTrue(os.path.isfile(report_path))
+        with open(report_path, encoding="utf-8") as report_file:
+            self.assertEqual(report_file.read(), expected_report)
+
+    def test_file_mode_mixed_interval_and_target_events(self):
+        fake_config = SimpleNamespace(
+            start_dates=["2026-06-10"],
+            num_days_list=[8],
+            titles=["alpha"],
+            descriptions=["Alpha desc"],
+            target_events=[
+                {
+                    "target_date": "2026-06-20",
+                    "title": "beta",
+                    "description": "Beta desc",
+                },
+                {
+                    "target_date": "2027-01-15",
+                    "title": "gamma",
+                },
+            ],
+        )
+
+        with patch.object(main_module, "date_calculation", fake_config):
+            stdout = self._run_main(["F"])
+
+        expected_stdout = warning_text() + "\n"
+        expected_stdout += expected_console_event(
+            "alpha",
+            "Alpha desc",
+            8,
+            "2026-06-10",
+            "2026-06-18",
+            5,
+            soon_console("2026-06-18", 3),
+        )
+        expected_stdout += expected_console_target_event(
+            "beta",
+            "Beta desc",
+            "2026-06-20",
+            soon_console("2026-06-20", 5),
+        )
+        expected_stdout += expected_console_target_event(
+            "gamma",
+            "",
+            "2027-01-15",
+            "More than 5 days left before the date",
+        )
+
+        expected_report = expected_file_event(
+            "alpha",
+            "Alpha desc",
+            8,
+            "2026-06-10",
+            "2026-06-18",
+            5,
+            soon_file("2026-06-18", 3),
+        )
+        expected_report += expected_file_target_event(
+            "beta",
+            "Beta desc",
+            "2026-06-20",
+            soon_file("2026-06-20", 5),
+        )
+        expected_report += expected_file_target_event(
+            "gamma",
+            "",
+            "2027-01-15",
+            "More than 5 days left before the date",
+        )
+
+        self.assertEqual(stdout, expected_stdout)
+        report_path = self._report_path()
+        self.assertTrue(os.path.isfile(report_path))
+        with open(report_path, encoding="utf-8") as report_file:
+            self.assertEqual(report_file.read(), expected_report)
+
+    def test_manual_mode_invalid_event_kind_reprompts(self):
+        stdout = self._run_main(["M", "X", "Q"])
+
+        expected_stdout = (
+            warning_text() + "\n"
+            + notice_text() + "\n"
+            + f"{YELLOW}Enter 'Q' at any time to quit.{RESET}\n"
+            + f"{RED}Invalid choice: {BLUE}X{RESET}"
+            + f"{RED}. Please enter I, T or Q.{RESET}\n"
             + f"{YELLOW}Exiting program...{RESET}\n"
         )
         self.assertEqual(stdout, expected_stdout)

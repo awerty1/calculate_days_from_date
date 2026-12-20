@@ -4,22 +4,32 @@ from messages import MessageFormatter
 _msg = MessageFormatter()
 
 
-def input_start_date():
+def _input_date_list(prompt):
     """Prompt for a comma-separated list of dates, or return None on Q."""
     while True:
-        start_date_input = input(_msg.input_start_date_prompt())
+        raw_input = input(prompt)
 
-        if start_date_input.strip().upper() == "Q":
+        if raw_input.strip().upper() == "Q":
             return None
 
-        start_dates = [date_str.strip() for date_str in start_date_input.split(",")]
+        date_strings = [date_str.strip() for date_str in raw_input.split(",")]
         try:
-            parsed_dates = [domain.parse_date(date_str) for date_str in start_dates]
+            parsed_dates = [domain.parse_date(date_str) for date_str in date_strings]
         except domain.InvalidDateError as error:
             print(_msg.invalid_manual_date(error.date_str))
             continue
 
         return [parsed_date.isoformat() for parsed_date in parsed_dates]
+
+
+def input_start_date():
+    """Prompt for a comma-separated list of start dates, or None on Q."""
+    return _input_date_list(_msg.input_start_date_prompt())
+
+
+def input_target_dates():
+    """Prompt for a comma-separated list of target dates, or None on Q."""
+    return _input_date_list(_msg.input_target_date_prompt())
 
 
 def input_num_days():
@@ -61,11 +71,17 @@ def input_descriptions():
     return [desc.strip() for desc in descriptions_input.split(",")]
 
 
-def input_manual():
-    """Collect manual input and return a list of Events, or None on Q."""
+def _input_event_kind():
+    """Prompt for event type: I, T or Q (returns uppercase choice)."""
     while True:
-        print(_msg.manual_quit_hint())
+        choice = input(_msg.event_kind_prompt()).strip().upper()
+        if choice in ("I", "T", "Q"):
+            return choice
+        print(_msg.invalid_event_kind(choice))
 
+
+def _input_interval_events():
+    while True:
         start_dates = input_start_date()
         if start_dates is None:
             return None
@@ -84,7 +100,7 @@ def input_manual():
 
         if len(start_dates) == len(num_days) == len(titles) == len(descriptions):
             return [
-                domain.Event(
+                domain.Event.interval(
                     title=title,
                     description=description,
                     start_date=domain.parse_date(start_date_str),
@@ -100,3 +116,49 @@ def input_manual():
                 len(start_dates), len(num_days), len(titles), len(descriptions)
             )
         )
+        print(_msg.manual_quit_hint())
+
+
+def _input_target_events():
+    while True:
+        target_dates = input_target_dates()
+        if target_dates is None:
+            return None
+
+        titles = input_titles()
+        if titles is None:
+            return None
+
+        descriptions = input_descriptions()
+        if descriptions is None:
+            return None
+
+        if len(target_dates) == len(titles) == len(descriptions):
+            return [
+                domain.Event.target(
+                    title=title,
+                    description=description,
+                    target_date=domain.parse_date(target_date_str),
+                )
+                for target_date_str, title, description in zip(
+                    target_dates, titles, descriptions
+                )
+            ]
+
+        print(
+            _msg.invalid_target_list_lengths(
+                len(target_dates), len(titles), len(descriptions)
+            )
+        )
+        print(_msg.manual_quit_hint())
+
+
+def input_manual():
+    """Collect manual input and return a list of Events, or None on Q."""
+    print(_msg.manual_quit_hint())
+    kind_choice = _input_event_kind()
+    if kind_choice == "Q":
+        return None
+    if kind_choice == "I":
+        return _input_interval_events()
+    return _input_target_events()

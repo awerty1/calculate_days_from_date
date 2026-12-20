@@ -1,6 +1,6 @@
 from colorama import Fore, Style
 
-from domain import RemainingStatus
+from domain import EventKind, RemainingStatus
 
 """ File for functions with MSGs frm main.py """
 
@@ -94,6 +94,20 @@ class MessageFormatter:
         """Hint that Q quits at any input prompt"""
         return f"{Fore.YELLOW}Enter 'Q' at any time to quit.{Fore.RESET}"
 
+    def event_kind_prompt(self):
+        """Prompt for choosing the event calculation type"""
+        return (
+            "Do you want to calculate days (I) from a start date or (T) until "
+            "a target date? (or 'Q' to quit): "
+        )
+
+    def invalid_event_kind(self, choice):
+        """Message about an invalid event calculation type"""
+        return (
+            f"{Fore.RED}Invalid choice: {Fore.BLUE}{choice}{Fore.RESET}"
+            f"{Fore.RED}. Please enter I, T or Q.{Fore.RESET}"
+        )
+
     def input_start_date_prompt(self):
         """Prompt for a list of start dates"""
         return (
@@ -106,6 +120,14 @@ class MessageFormatter:
         """Prompt for a list of numbers of days"""
         return (
             f"Enter a list of numbers of days, separated by a comma{Fore.GREEN}(,){Fore.RESET} "
+            f"(or '{Fore.RED}Q{Fore.RESET}' to quit): "
+        )
+
+    def input_target_date_prompt(self):
+        """Prompt for a list of target dates"""
+        return (
+            f"Enter a list of target dates {Fore.GREEN}(YYYY-MM-DD){Fore.RESET}, "
+            f"separated by a comma{Fore.GREEN}(,){Fore.RESET} "
             f"(or '{Fore.RED}Q{Fore.RESET}' to quit): "
         )
 
@@ -157,6 +179,17 @@ class MessageFormatter:
             f"{Fore.RED}. Number of elements in each list must be equal.{Fore.RESET}"
         )
 
+    def invalid_target_list_lengths(
+        self, target_dates_count, titles_count, descriptions_count
+    ):
+        """Message about mismatched list lengths for target events"""
+        return (
+            f"{Fore.RED}Invalid input, length of target_dates:{Fore.RESET}{Fore.BLUE}{target_dates_count}{Fore.RESET}"
+            f"{Fore.RED}, titles:{Fore.RESET}{Fore.BLUE}{titles_count}{Fore.RESET}"
+            f"{Fore.RED}, descriptions:{Fore.RESET}{Fore.BLUE}{descriptions_count}{Fore.RESET}"
+            f"{Fore.RED}. Number of elements in each list must be equal.{Fore.RESET}"
+        )
+
     def event_header(self, title, hash_symbol_top):
         """Event Title"""
         return f"\n{hash_symbol_top} {title} {hash_symbol_top}"
@@ -176,6 +209,12 @@ class MessageFormatter:
             f"You selected {num_day} days from the date {start_date_str}{self.newline}"
             f"Next payment date {result_date}, {days_passed} days have passed!{self.newline}"
         )
+
+    def target_date_details(self, target_date):
+        """Target date line for console and report file"""
+        console_msg = f"Target date {Fore.RED}{target_date}{Fore.RESET}"
+        file_msg = f"Target date {target_date}{self.newline}"
+        return console_msg, file_msg
 
     def payment_reminder(self, new_line = None):
         """Payment reminder"""
@@ -269,16 +308,24 @@ class MessageFormatter:
     def console_event_block(self, result):
         """Render the complete console block for a calculated event."""
         event = result.event
-        start_date_str = event.start_date.isoformat()
         result_date = result.target_date.isoformat()
         hash_symbols = self.create_hash_symbols(event.title)
         status_console, _ = self._status_messages(result)
 
+        if event.kind == EventKind.INTERVAL:
+            details_console = self.event_details(
+                event.num_days,
+                event.start_date.isoformat(),
+                result_date,
+                result.days_since_start,
+            )
+        else:
+            details_console, _ = self.target_date_details(result_date)
+
         return "\n".join([
             self.event_header(event.title, hash_symbols['console']['top']),
             self.event_description(event.description),
-            self.event_details(
-                event.num_days, start_date_str, result_date, result.days_since_start),
+            details_console,
             status_console,
             self.payment_reminder(),
             self.event_footer(hash_symbols['console']['bottom']),
@@ -287,16 +334,25 @@ class MessageFormatter:
     def file_event_block(self, result):
         """Render the report-file block for a calculated event."""
         event = result.event
-        start_date_str = event.start_date.isoformat()
         result_date = result.target_date.isoformat()
         hash_symbols = self.create_hash_symbols(event.title)
         _, status_file = self._status_messages(result)
         reminder_file = self.payment_reminder('\n')
 
+        if event.kind == EventKind.INTERVAL:
+            details_file = self.event_details_file(
+                event.num_days,
+                event.start_date.isoformat(),
+                result_date,
+                result.days_since_start,
+            )
+        else:
+            _, details_file = self.target_date_details(result_date)
+
         return (
             f"\n{hash_symbols['file']['top']} {event.title} {hash_symbols['file']['top']}\n"
             f"Description: {event.description}\n"
-            f"{self.event_details_file(event.num_days, start_date_str, result_date, result.days_since_start)}"
+            f"{details_file}"
             f"{status_file}\n"
             f"{reminder_file}"
             f"{hash_symbols['file']['bottom']}\n"

@@ -107,3 +107,5 @@ The test file is located in the `test` folder. It is called `test_code.py`
 8. Added logging
 9. Optimize and refactoring main.py file (double msg + output_file.write) +
 10. Add quit on hotkey Q +
+11. Add color for manual input and main input(mean Q,I,T,M,F, (,))
+12. Added days in msg for target_events

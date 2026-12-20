@@ -43,14 +43,66 @@ class RemainingStatus(Enum):
     PASSED = "passed"
 
 
+class EventKind(Enum):
+    """How an event's target date is defined."""
+
+    INTERVAL = "interval"
+    TARGET = "target"
+
+
 @dataclass(frozen=True)
 class Event:
-    """A single payment/reminder event."""
+    """An event defined either by start_date + num_days or by target_date."""
 
+    kind: EventKind
     title: str
     description: str
-    start_date: date
-    num_days: int
+    start_date: date | None = None
+    num_days: int | None = None
+    target_date: date | None = None
+
+    def __post_init__(self):
+        if self.kind == EventKind.INTERVAL:
+            if not isinstance(self.start_date, date) or isinstance(
+                self.start_date, datetime
+            ):
+                raise ValueError("INTERVAL event requires a start_date")
+            if not isinstance(self.num_days, int) or isinstance(self.num_days, bool):
+                raise ValueError("INTERVAL event requires an integer num_days")
+            if self.target_date is not None:
+                raise ValueError("INTERVAL event must not have a target_date")
+        elif self.kind == EventKind.TARGET:
+            if not isinstance(self.target_date, date) or isinstance(
+                self.target_date, datetime
+            ):
+                raise ValueError("TARGET event requires a target_date")
+            if self.start_date is not None or self.num_days is not None:
+                raise ValueError(
+                    "TARGET event must not have start_date or num_days"
+                )
+        else:
+            raise ValueError(f"Unknown event kind: {self.kind!r}")
+
+    @classmethod
+    def interval(cls, title, description, start_date, num_days):
+        """Create an event whose target date is start_date + num_days."""
+        return cls(
+            kind=EventKind.INTERVAL,
+            title=title,
+            description=description,
+            start_date=start_date,
+            num_days=num_days,
+        )
+
+    @classmethod
+    def target(cls, title, description, target_date):
+        """Create an event whose target date is given explicitly."""
+        return cls(
+            kind=EventKind.TARGET,
+            title=title,
+            description=description,
+            target_date=target_date,
+        )
 
 
 @dataclass(frozen=True)
@@ -59,7 +111,7 @@ class EventResult:
 
     event: Event
     target_date: date
-    days_since_start: int
+    days_since_start: int | None
     days_until: int
     status: RemainingStatus
 
@@ -111,9 +163,15 @@ def classify_remaining(days_until: int) -> RemainingStatus:
 
 def calculate_event(event: Event, today: date) -> EventResult:
     """Calculate the target date and day counters for a single event."""
-    target_date = add_days(event.start_date, event.num_days)
-    days_since_start = days_since(event.start_date, today)
-    days_until_target = days_until(target_date, today)
+    if event.kind == EventKind.INTERVAL:
+        target_date = add_days(event.start_date, event.num_days)
+        days_since_start = days_since(event.start_date, today)
+        days_until_target = days_until(target_date, today)
+    else:
+        target_date = event.target_date
+        days_since_start = None
+        days_until_target = days_until(event.target_date, today)
+
     return EventResult(
         event=event,
         target_date=target_date,

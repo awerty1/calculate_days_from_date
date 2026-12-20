@@ -1,3 +1,5 @@
+import contextlib
+import io
 import unittest
 from datetime import date
 from unittest.mock import patch
@@ -56,16 +58,20 @@ class TestInputFunctions(unittest.TestCase):
             self.assertIsNone(descriptions)
 
     def test_input_manual(self):
-        with patch('input_utils.input_start_date', return_value=['2022-01-01']):
-            with patch('input_utils.input_num_days', return_value=[5]):
-                with patch('input_utils.input_titles', return_value=['Title 1']):
-                    with patch('input_utils.input_descriptions', return_value=['Test description']):
-                        events = input_manual()
+        with patch('builtins.input', return_value='I'), patch(
+            'input_utils.input_start_date', return_value=['2022-01-01']
+        ), patch('input_utils.input_num_days', return_value=[5]), patch(
+            'input_utils.input_titles', return_value=['Title 1']
+        ), patch(
+            'input_utils.input_descriptions', return_value=['Test description']
+        ):
+            with contextlib.redirect_stdout(io.StringIO()):
+                events = input_manual()
 
         self.assertEqual(
             events,
             [
-                domain.Event(
+                domain.Event.interval(
                     title='Title 1',
                     description='Test description',
                     start_date=date(2022, 1, 1),
@@ -75,26 +81,36 @@ class TestInputFunctions(unittest.TestCase):
         )
 
     def test_input_manual_quit_at_start_date(self):
-        with patch('input_utils.input_start_date', return_value=None):
-            self.assertIsNone(input_manual())
+        with patch('builtins.input', return_value='I'), patch(
+            'input_utils.input_start_date', return_value=None
+        ):
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertIsNone(input_manual())
 
     def test_input_manual_quit_at_num_days(self):
-        with patch('input_utils.input_start_date', return_value=['2022-01-01']):
-            with patch('input_utils.input_num_days', return_value=None):
+        with patch('builtins.input', return_value='I'), patch(
+            'input_utils.input_start_date', return_value=['2022-01-01']
+        ), patch('input_utils.input_num_days', return_value=None):
+            with contextlib.redirect_stdout(io.StringIO()):
                 self.assertIsNone(input_manual())
 
     def test_input_manual_quit_at_titles(self):
-        with patch('input_utils.input_start_date', return_value=['2022-01-01']):
-            with patch('input_utils.input_num_days', return_value=[5]):
-                with patch('input_utils.input_titles', return_value=None):
-                    self.assertIsNone(input_manual())
+        with patch('builtins.input', return_value='I'), patch(
+            'input_utils.input_start_date', return_value=['2022-01-01']
+        ), patch('input_utils.input_num_days', return_value=[5]), patch(
+            'input_utils.input_titles', return_value=None
+        ):
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertIsNone(input_manual())
 
     def test_input_manual_quit_at_descriptions(self):
-        with patch('input_utils.input_start_date', return_value=['2022-01-01']):
-            with patch('input_utils.input_num_days', return_value=[5]):
-                with patch('input_utils.input_titles', return_value=['Title 1']):
-                    with patch('input_utils.input_descriptions', return_value=None):
-                        self.assertIsNone(input_manual())
+        with patch('builtins.input', return_value='I'), patch(
+            'input_utils.input_start_date', return_value=['2022-01-01']
+        ), patch('input_utils.input_num_days', return_value=[5]), patch(
+            'input_utils.input_titles', return_value=['Title 1']
+        ), patch('input_utils.input_descriptions', return_value=None):
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertIsNone(input_manual())
 
 
 if __name__ == '__main__':

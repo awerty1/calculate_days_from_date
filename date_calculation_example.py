@@ -12,3 +12,17 @@ descriptions = [
     "Payment of taxes for 2025",
     "Negative COVID test requirement"
 ]
+
+# Optional: events calculated from a target date instead of start_date + num_days
+target_events = [
+    {
+        "target_date": "2027-01-15",
+        "title": "Meter verification",
+        "description": "Time before meter verification",
+    },
+    {
+        "target_date": "2026-12-31",
+        "title": "Card expiration",
+        "description": "Card expires at the end of the year",
+    },
+]
