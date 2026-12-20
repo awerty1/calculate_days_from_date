@@ -140,13 +140,13 @@ Using `date_calculation_example.json` shown above:
 
 Do you want to input manually (M) or from a file (F)? (or 'Q' to quit): F
 
-####################### phone ############################
+####################### phone #######################
 Description: Payment for my phone.
 You selected 88 days from the date 2026-11-12
 Next payment date 2027-02-08, 38 days have passed!
 More than 5 days left before the date
 Don't forget to pay, otherwise you'll become poorer
-##########################################################
+#####################################################
 
 
 ####################### Meter verification #######################
