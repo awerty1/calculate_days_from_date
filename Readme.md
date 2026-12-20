@@ -26,7 +26,7 @@ Do you want to input manually (M) or from a file (F)? (or 'Q' to quit): F
 ####################### internet #######################
 Description: Payment for home internet service
 You selected 88 days from the date 2025-07-30
-Next payment date 2025-10-26 , 38 days have passed!
+Next payment date 2025-10-26, 38 days have passed!
 More than 5 days left before the date
 Don't forget to pay, otherwise you'll become poorer
 ########################################################
@@ -35,7 +35,7 @@ Don't forget to pay, otherwise you'll become poorer
 ####################### phone #######################
 Description: Mobile phone subscription fee
 You selected 3 days from the date 2025-09-03
-Next payment date 2025-09-06 , 3 days have passed!
+Next payment date 2025-09-06, 3 days have passed!
 Until the date 2025-09-06 left 0 days!!!
 Don't forget to pay, otherwise you'll become poorer
 #####################################################
@@ -44,7 +44,7 @@ Don't forget to pay, otherwise you'll become poorer
 ####################### payment of taxes #######################
 Description: Payment of taxes for 2025
 You selected 85 days from the date 2025-06-09
-Next payment date 2025-09-02 , 89 days have passed!
+Next payment date 2025-09-02, 89 days have passed!
 After the date 2025-09-02 has passed 4 days!!!
 Don't forget to pay, otherwise you'll become poorer
 ################################################################
@@ -76,7 +76,7 @@ Enter a list of descriptions, separated by a comma(,) (or 'Q' to quit): gfdgdf 1
 ####################### test1 #######################
 Description: gfdgdf 1
 You selected 3 days from the date 2025-10-01
-Next payment date 2025-10-04 , -25 days have passed!
+Next payment date 2025-10-04, -25 days have passed!
 More than 5 days left before the date
 Don't forget to pay, otherwise you'll become poorer
 #####################################################
@@ -85,13 +85,15 @@ Don't forget to pay, otherwise you'll become poorer
 ####################### test2 #######################
 Description: gfdgdf 2
 You selected 19 days from the date 2025-10-02
-Next payment date 2025-10-21 , -26 days have passed!
+Next payment date 2025-10-21, -26 days have passed!
 More than 5 days left before the date
 Don't forget to pay, otherwise you'll become poorer
 #####################################################
 
 Press "Enter" for exit...
 ```
+**Note:** `Press "Enter" for exit...` is shown only after a report is generated. Entering `Q` exits immediately without this pause.
+
 # TESTS
 The test file is located in the `test` folder. It is called `test_code.py`
 

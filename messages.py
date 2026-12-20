@@ -4,7 +4,6 @@ from domain import EventKind, RemainingStatus
 
 """ File for functions with MSGs frm main.py """
 
-#TODO add tests
 
 class MessageFormatter:
     def __init__(self):
@@ -25,13 +24,11 @@ class MessageFormatter:
         return {
             'console': {
                 'top': style_br_fore_wt * self.mult_hash + Style.RESET_ALL,
-                'title': style_br_fore_wt * title_length + Style.RESET_ALL,
                 'bottom': style_br_fore_wt * (self.mult_hash * self.mult)
                           + ("#" * title_length) + Style.RESET_ALL
             },
             'file': {
                 'top': "#" * self.mult_hash,
-                'title': "#" * title_length,
                 'bottom': "#" * (self.mult_hash * self.mult) + ("#" * title_length)
             }
         }
@@ -63,9 +60,17 @@ class MessageFormatter:
         """Message about invalid file-based configuration"""
         return f"{Fore.RED}Config error: {error}{Fore.RESET}"
 
+    def file_error(self, error):
+        """Message about a report file operation failure"""
+        return f"{Fore.RED}File error: {error}{Fore.RESET}"
+
     def exiting(self):
         """Message shown when the program exits"""
         return f"{Fore.YELLOW}Exiting program...{Fore.RESET}"
+
+    def input_interrupted(self):
+        """Message shown when console input is interrupted or closed"""
+        return f"{Fore.YELLOW}Input interrupted. Exiting program...{Fore.RESET}"
 
     def exit_prompt(self):
         """Prompt to wait for Enter before closing the console"""
@@ -199,7 +204,7 @@ class MessageFormatter:
         return (
             f"You selected {Fore.RED}{num_day}{Fore.RESET} "
             f"days from the date {Fore.GREEN}{start_date_str}{Fore.RESET}{self.newline}"
-            f"Next payment date {Fore.RED}{result_date}{Fore.RESET} , "
+            f"Next payment date {Fore.RED}{result_date}{Fore.RESET}, "
             f"{Fore.RED}{days_passed}{Fore.RESET} days have passed!"
         )
 
@@ -216,12 +221,9 @@ class MessageFormatter:
         file_msg = f"Target date {target_date}{self.newline}"
         return console_msg, file_msg
 
-    def payment_reminder(self, new_line = None):
+    def payment_reminder(self):
         """Payment reminder"""
-        dont_forget_msg = f"Don't forget to pay, otherwise you'll become poorer"
-        if new_line == '\n':
-            return dont_forget_msg + f"{self.newline}"
-        return dont_forget_msg
+        return "Don't forget to pay, otherwise you'll become poorer"
 
     def event_footer(self, hash_symbol_bot):
         """Event Footer"""
@@ -251,18 +253,6 @@ class MessageFormatter:
         file_msg = msg  # 4 file same msg
         return msg, file_msg
 
-    def days_remaining_error(self, days_remaining):
-        """Error message in calculations"""
-        msg = f"{Fore.RED}Error, days_remaining: {Fore.BLUE}{days_remaining}{Fore.RESET}"
-        file_msg = f"Error, days_remaining: {days_remaining}"
-        return msg, file_msg
-
-    # OLD VERSION OF event_description
-    # def event_description(self, description):
-    #     """Format event description"""
-    #     return f"{Fore.YELLOW}Description: {Fore.RESET}{description}"
-
-    # NEW VERSION OF event_description
     def event_description(self, description):
         """Format event description with proper sentence splitting and indentation"""
         if not description:
@@ -337,7 +327,6 @@ class MessageFormatter:
         result_date = result.target_date.isoformat()
         hash_symbols = self.create_hash_symbols(event.title)
         _, status_file = self._status_messages(result)
-        reminder_file = self.payment_reminder('\n')
 
         if event.kind == EventKind.INTERVAL:
             details_file = self.event_details_file(
@@ -354,7 +343,7 @@ class MessageFormatter:
             f"Description: {event.description}\n"
             f"{details_file}"
             f"{status_file}\n"
-            f"{reminder_file}"
+            f"{self.payment_reminder()}{self.newline}"
             f"{hash_symbols['file']['bottom']}\n"
         )
 

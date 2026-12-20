@@ -1,4 +1,5 @@
 import os
+import tempfile
 from datetime import date
 
 
@@ -20,6 +21,18 @@ def create_output_filename(today: date, base_dir="Dates_from_history") -> str:
 
 
 def write_report(filename, content: str) -> None:
-    """Write the report content to filename using UTF-8 encoding."""
-    with open(filename, "w", encoding="utf-8") as report_file:
-        report_file.write(content)
+    """Write the report atomically to filename using UTF-8 encoding."""
+    directory = os.path.dirname(os.path.abspath(filename))
+    fd, temp_path = tempfile.mkstemp(
+        dir=directory, prefix=".report_", suffix=".tmp"
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as report_file:
+            report_file.write(content)
+        os.replace(temp_path, filename)
+    except BaseException:
+        try:
+            os.unlink(temp_path)
+        except OSError:
+            pass
+        raise

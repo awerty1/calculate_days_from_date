@@ -59,6 +59,18 @@ class TestMessageFormatterStaticTexts(unittest.TestCase):
             f"{Fore.YELLOW}Exiting program...{RESET}",
         )
 
+    def test_input_interrupted(self):
+        self.assertEqual(
+            self.msg.input_interrupted(),
+            f"{Fore.YELLOW}Input interrupted. Exiting program...{RESET}",
+        )
+
+    def test_file_error(self):
+        self.assertEqual(
+            self.msg.file_error("disk full"),
+            f"{Fore.RED}File error: disk full{RESET}",
+        )
+
     def test_exit_prompt(self):
         self.assertEqual(
             self.msg.exit_prompt(),
@@ -173,12 +185,10 @@ class TestMessageFormatterStaticTexts(unittest.TestCase):
         )
 
     def test_event_details(self):
-        # NOTE: the space before the comma is the current console behavior.
-        # Task 6 will intentionally fix it; this test will be updated then.
         expected = (
             f"You selected {Fore.RED}88{RESET} days from the date "
             f"{Fore.GREEN}2025-07-30{RESET}\n"
-            f"Next payment date {Fore.RED}2025-10-26{RESET} , "
+            f"Next payment date {Fore.RED}2025-10-26{RESET}, "
             f"{Fore.RED}38{RESET} days have passed!"
         )
         self.assertEqual(
@@ -201,10 +211,6 @@ class TestMessageFormatterStaticTexts(unittest.TestCase):
             self.msg.payment_reminder(),
             "Don't forget to pay, otherwise you'll become poorer",
         )
-        self.assertEqual(
-            self.msg.payment_reminder("\n"),
-            "Don't forget to pay, otherwise you'll become poorer\n",
-        )
 
     def test_event_footer(self):
         bottom = self.msg.create_hash_symbols("test")["console"]["bottom"]
@@ -222,7 +228,6 @@ class TestMessageFormatterHashSymbols(unittest.TestCase):
         # intentionally not the same expression as styled_hash(46 + 6).
         expected_console = {
             "top": (STYLED_HASH * 23) + RESET_ALL,
-            "title": (STYLED_HASH * 6) + RESET_ALL,
             "bottom": (STYLED_HASH * 46) + ("#" * 6) + RESET_ALL,
         }
         self.assertEqual(symbols["console"], expected_console)
@@ -231,7 +236,6 @@ class TestMessageFormatterHashSymbols(unittest.TestCase):
         symbols = self.msg.create_hash_symbols("test")
         expected_file = {
             "top": "#" * 23,
-            "title": "#" * 6,
             "bottom": ("#" * 46) + ("#" * 6),
         }
         self.assertEqual(symbols["file"], expected_file)
@@ -240,7 +244,6 @@ class TestMessageFormatterHashSymbols(unittest.TestCase):
 
     def test_hash_symbols_title_length_is_dynamic(self):
         symbols = self.msg.create_hash_symbols("ab")
-        self.assertEqual(symbols["file"]["title"], "#" * 4)
         self.assertEqual(symbols["file"]["bottom"], "#" * (46 + 4))
 
 
@@ -322,14 +325,6 @@ class TestMessageFormatterRemainingStatuses(unittest.TestCase):
         self.assertEqual(console_msg, "More than 5 days left before the date")
         self.assertEqual(file_msg, "More than 5 days left before the date")
 
-    def test_days_remaining_error(self):
-        console_msg, file_msg = self.msg.days_remaining_error(None)
-        self.assertEqual(
-            console_msg,
-            f"{Fore.RED}Error, days_remaining: {Fore.BLUE}None{RESET}",
-        )
-        self.assertEqual(file_msg, "Error, days_remaining: None")
-
 
 class TestMessageFormatterBlocks(unittest.TestCase):
     def setUp(self):
@@ -397,7 +392,7 @@ class TestMessageFormatterBlocks(unittest.TestCase):
             f"{description_console}\n"
             f"You selected {Fore.RED}{num_day}{RESET} days from the date "
             f"{Fore.GREEN}{start_date}{RESET}\n"
-            f"Next payment date {Fore.RED}{target_date}{RESET} , "
+            f"Next payment date {Fore.RED}{target_date}{RESET}, "
             f"{Fore.RED}{days_passed}{RESET} days have passed!\n"
             f"{status_console}\n"
             "Don't forget to pay, otherwise you'll become poorer\n"

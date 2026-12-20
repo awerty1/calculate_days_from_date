@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from datetime import date
 from pathlib import Path
+from unittest.mock import patch
 
 import file_utils
 
@@ -108,6 +109,14 @@ class TestWriteReport(unittest.TestCase):
 
         with open(self.report_path, encoding="utf-8") as report_file:
             self.assertEqual(report_file.read(), "new")
+
+    def test_failed_write_leaves_no_partial_file(self):
+        with patch("file_utils.os.replace", side_effect=OSError("replace failed")):
+            with self.assertRaises(OSError):
+                file_utils.write_report(self.report_path, "content")
+
+        self.assertFalse(os.path.exists(self.report_path))
+        self.assertEqual(os.listdir(self._tmp.name), [])
 
 
 if __name__ == "__main__":

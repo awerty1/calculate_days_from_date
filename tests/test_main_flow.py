@@ -89,7 +89,7 @@ def console_details(num_day, start_date, target_date, days_passed):
     return (
         f"You selected {RED}{num_day}{RESET} days from the date "
         f"{GREEN}{start_date}{RESET}\n"
-        f"Next payment date {RED}{target_date}{RESET} , "
+        f"Next payment date {RED}{target_date}{RESET}, "
         f"{RED}{days_passed}{RESET} days have passed!"
     )
 
@@ -206,6 +206,10 @@ class TestMainFlowCharacterization(unittest.TestCase):
         self._tmp.cleanup()
 
     def _run_main(self, inputs, today=date(2026, 6, 15)):
+        stdout, _ = self._run_main_result(inputs, today=today)
+        return stdout
+
+    def _run_main_result(self, inputs, today=date(2026, 6, 15)):
         # main() is called directly, so the final "Press Enter" input from
         # the __main__ block must not run. Any extra input() call fails the test.
         # Passing today keeps dates deterministic without touching date.today().
@@ -220,8 +224,25 @@ class TestMainFlowCharacterization(unittest.TestCase):
         output = io.StringIO()
         with patch("builtins.input", side_effect=fake_input):
             with contextlib.redirect_stdout(output):
-                main_module.main(today=today)
-        return output.getvalue()
+                result = main_module.main(today=today)
+        return output.getvalue(), result
+
+    def _run_cli_result(self, inputs, today=date(2026, 6, 15)):
+        iterator = iter(inputs)
+        prompts = []
+
+        def fake_input(prompt=""):
+            prompts.append(prompt)
+            try:
+                return next(iterator)
+            except StopIteration:
+                raise AssertionError(f"Unexpected input() call with prompt: {prompt!r}")
+
+        output = io.StringIO()
+        with patch("builtins.input", side_effect=fake_input):
+            with contextlib.redirect_stdout(output):
+                exit_code = main_module.run_cli(today=today)
+        return output.getvalue(), exit_code, prompts
 
     def _report_path(self):
         return os.path.join(
@@ -391,7 +412,7 @@ class TestMainFlowCharacterization(unittest.TestCase):
         )
 
         with patch.object(main_module, "date_calculation", fake_config):
-            stdout = self._run_main(["F"])
+            stdout, result = self._run_main_result(["F"])
 
         expected_stdout = warning_text() + "\n"
         expected_stdout += (
@@ -401,6 +422,7 @@ class TestMainFlowCharacterization(unittest.TestCase):
         )
 
         self.assertEqual(stdout, expected_stdout)
+        self.assertEqual(result, (1, False))
         # Validation fails before a report filename/file is created.
         self.assertFalse(os.path.exists(self._report_path()))
 
@@ -413,7 +435,7 @@ class TestMainFlowCharacterization(unittest.TestCase):
         )
 
         with patch.object(main_module, "date_calculation", fake_config):
-            stdout = self._run_main(["F"])
+            stdout, result = self._run_main_result(["F"])
 
         expected_stdout = warning_text() + "\n"
         expected_stdout += (
@@ -422,6 +444,7 @@ class TestMainFlowCharacterization(unittest.TestCase):
         )
 
         self.assertEqual(stdout, expected_stdout)
+        self.assertEqual(result, (1, False))
         # Overflow is detected during calculation, before the report is written.
         self.assertFalse(os.path.exists(self._report_path()))
 
@@ -433,7 +456,7 @@ class TestMainFlowCharacterization(unittest.TestCase):
         )
 
         with patch.object(main_module, "date_calculation", fake_config):
-            stdout = self._run_main(["F"])
+            stdout, result = self._run_main_result(["F"])
 
         expected_stdout = warning_text() + "\n"
         expected_stdout += (
@@ -441,6 +464,7 @@ class TestMainFlowCharacterization(unittest.TestCase):
             f"descriptions{RESET}\n"
         )
         self.assertEqual(stdout, expected_stdout)
+        self.assertEqual(result, (1, False))
         self.assertFalse(os.path.exists(self._report_path()))
 
     def test_config_length_mismatch_prints_message(self):
@@ -452,7 +476,7 @@ class TestMainFlowCharacterization(unittest.TestCase):
         )
 
         with patch.object(main_module, "date_calculation", fake_config):
-            stdout = self._run_main(["F"])
+            stdout, result = self._run_main_result(["F"])
 
         expected_stdout = warning_text() + "\n"
         expected_stdout += (
@@ -461,6 +485,28 @@ class TestMainFlowCharacterization(unittest.TestCase):
             f"{RESET}\n"
         )
         self.assertEqual(stdout, expected_stdout)
+        self.assertEqual(result, (1, False))
+        self.assertFalse(os.path.exists(self._report_path()))
+
+    def test_file_write_error_prints_message_and_returns_error_code(self):
+        fake_config = SimpleNamespace(
+            start_dates=["2026-06-10"],
+            num_days_list=[8],
+            titles=["alpha"],
+            descriptions=["Alpha desc"],
+        )
+
+        with patch.object(main_module, "date_calculation", fake_config), patch.object(
+            main_module.file_utils,
+            "write_report",
+            side_effect=OSError("disk full"),
+        ):
+            stdout, result = self._run_main_result(["F"])
+
+        expected_stdout = warning_text() + "\n"
+        expected_stdout += f"{RED}File error: disk full{RESET}\n"
+        self.assertEqual(stdout, expected_stdout)
+        self.assertEqual(result, (1, False))
         self.assertFalse(os.path.exists(self._report_path()))
 
     def test_quit_at_mode_selection(self):
@@ -473,15 +519,30 @@ class TestMainFlowCharacterization(unittest.TestCase):
         self.assertFalse(os.path.exists(self._report_path()))
 
     def test_invalid_mode_reprompts_with_warning(self):
-        stdout = self._run_main(["X", "Q"])
+        stdout, result = self._run_main_result(["X", "Q"])
 
         expected_stdout = (
             warning_text() + "\n"
-            + warning_text() + "\n"
+            + f"{RED}Invalid input choice(X). Please enter M or F.{RESET_ALL}\n"
             + f"{YELLOW}Exiting program...{RESET}\n"
         )
         self.assertEqual(stdout, expected_stdout)
+        self.assertEqual(result, (0, False))
         self.assertFalse(os.path.exists(self._report_path()))
+
+    def test_mode_input_is_stripped_and_case_insensitive(self):
+        stdout, result = self._run_main_result([" q "])
+
+        expected_stdout = (
+            warning_text() + "\n" + f"{YELLOW}Exiting program...{RESET}\n"
+        )
+        self.assertEqual(stdout, expected_stdout)
+        self.assertEqual(result, (0, False))
+
+    def test_invalid_mode_shows_normalized_choice(self):
+        stdout, _ = self._run_main_result([" x ", "Q"])
+
+        self.assertIn("Invalid input choice(X).", stdout)
 
     def test_manual_target_mode_console_and_file_report(self):
         events = [
@@ -650,6 +711,92 @@ class TestMainFlowCharacterization(unittest.TestCase):
         )
         self.assertEqual(stdout, expected_stdout)
         self.assertFalse(os.path.exists(self._report_path()))
+
+    def test_keyboard_interrupt_prints_message_without_traceback(self):
+        output = io.StringIO()
+        with patch("builtins.input", side_effect=KeyboardInterrupt):
+            with contextlib.redirect_stdout(output):
+                result = main_module.main(today=date(2026, 6, 15))
+
+        expected_stdout = (
+            warning_text() + "\n"
+            + f"{YELLOW}Input interrupted. Exiting program...{RESET}\n"
+        )
+        self.assertEqual(output.getvalue(), expected_stdout)
+        self.assertEqual(result, (1, False))
+
+    def test_eof_error_during_manual_input_prints_message(self):
+        output = io.StringIO()
+        with patch("builtins.input", side_effect=["M", "I", EOFError("eof")]):
+            with contextlib.redirect_stdout(output):
+                result = main_module.main(today=date(2026, 6, 15))
+
+        expected_stdout = (
+            warning_text() + "\n"
+            + notice_text() + "\n"
+            + f"{YELLOW}Enter 'Q' at any time to quit.{RESET}\n"
+            + f"{YELLOW}Input interrupted. Exiting program...{RESET}\n"
+        )
+        self.assertEqual(output.getvalue(), expected_stdout)
+        self.assertEqual(result, (1, False))
+        self.assertFalse(os.path.exists(self._report_path()))
+
+    def test_run_cli_does_not_wait_for_enter_after_q(self):
+        stdout, exit_code, prompts = self._run_cli_result(["Q"])
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(len(prompts), 1)
+        self.assertEqual(
+            stdout,
+            warning_text() + "\n" + f"{YELLOW}Exiting program...{RESET}\n",
+        )
+
+    def test_run_cli_waits_for_enter_after_successful_report(self):
+        fake_config = SimpleNamespace(
+            start_dates=["2026-06-10"],
+            num_days_list=[8],
+            titles=["alpha"],
+            descriptions=["Alpha desc"],
+        )
+
+        with patch.object(main_module, "date_calculation", fake_config):
+            stdout, exit_code, prompts = self._run_cli_result(["F", ""])
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(len(prompts), 2)
+        self.assertEqual(
+            prompts[1], main_module.MessageFormatter().exit_prompt()
+        )
+        self.assertIn("alpha", stdout)
+        self.assertTrue(os.path.isfile(self._report_path()))
+
+    def test_run_cli_does_not_wait_for_enter_after_config_error(self):
+        fake_config = SimpleNamespace(
+            start_dates=["2026-06-10"],
+            num_days_list=[8],
+            titles=["alpha"],
+        )
+
+        with patch.object(main_module, "date_calculation", fake_config):
+            stdout, exit_code, prompts = self._run_cli_result(["F"])
+
+        self.assertEqual(exit_code, 1)
+        self.assertEqual(len(prompts), 1)
+        self.assertIn("Config error:", stdout)
+        self.assertFalse(os.path.exists(self._report_path()))
+
+    def test_run_cli_invalid_mode_warns_once_then_exits(self):
+        stdout, exit_code, prompts = self._run_cli_result(["bad", " q "])
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(len(prompts), 2)
+        expected_stdout = (
+            warning_text() + "\n"
+            + f"{RED}Invalid input choice(BAD). Please enter M or F.{RESET_ALL}\n"
+            + f"{YELLOW}Exiting program...{RESET}\n"
+        )
+        self.assertEqual(stdout, expected_stdout)
+        self.assertEqual(stdout.count("IMPORTANT: Manual input data"), 1)
 
 
 if __name__ == "__main__":
