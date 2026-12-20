@@ -1,0 +1,222 @@
+import unittest
+
+from colorama import Fore, Style
+
+from messages import MessageFormatter
+
+
+# Characterization tests: expected strings (including ANSI codes) are written
+# out explicitly instead of calling MessageFormatter, so formatting changes fail here.
+STYLED_HASH = Style.BRIGHT + Fore.WHITE + "#"
+RESET_ALL = Style.RESET_ALL
+RESET = Fore.RESET
+
+
+class TestMessageFormatterStaticTexts(unittest.TestCase):
+    def setUp(self):
+        self.msg = MessageFormatter()
+
+    def test_manual_input_warning(self):
+        expected = (
+            f"{Fore.YELLOW}\n"
+            "====================================================================\n"
+            " IMPORTANT: Manual input data WILL NOT be saved to the source file!\n"
+            " Data will only be written to a separate report file.\n"
+            "====================================================================\n"
+            f"{RESET_ALL}"
+        )
+        self.assertEqual(self.msg.manual_input_warning(), expected)
+
+    def test_manual_mode_notice(self):
+        expected = (
+            f"{Fore.YELLOW}\n"
+            "------------------------------------------------\n"
+            " Notice: Manual input mode selected.\n"
+            " Results will only be saved to the report file.\n"
+            " For permanent data storage, use file mode (F).\n"
+            "------------------------------------------------\n"
+            f"{RESET_ALL}"
+        )
+        self.assertEqual(self.msg.manual_mode_notice(), expected)
+
+    def test_invalid_input(self):
+        self.assertEqual(
+            self.msg.invalid_input("X"),
+            f"{Fore.RED}Invalid input choice(X). Please enter M or F.{RESET_ALL}",
+        )
+
+    def test_mode_selection_prompt(self):
+        self.assertEqual(
+            self.msg.mode_selection_prompt(),
+            "Do you want to input manually (M) or from a file (F)? (or 'Q' to quit): ",
+        )
+
+    def test_event_header(self):
+        top = self.msg.create_hash_symbols("test")["console"]["top"]
+        self.assertEqual(
+            self.msg.event_header("test", top),
+            f"\n{top} test {top}",
+        )
+
+    def test_event_details(self):
+        # NOTE: the space before the comma is the current console behavior.
+        # Task 6 will intentionally fix it; this test will be updated then.
+        expected = (
+            f"You selected {Fore.RED}88{RESET} days from the date "
+            f"{Fore.GREEN}2025-07-30{RESET}\n"
+            f"Next payment date {Fore.RED}2025-10-26{RESET} , "
+            f"{Fore.RED}38{RESET} days have passed!"
+        )
+        self.assertEqual(
+            self.msg.event_details(88, "2025-07-30", "2025-10-26", 38),
+            expected,
+        )
+
+    def test_event_datails_file(self):
+        # The method name contains a typo in the current API; task 4 renames it.
+        expected = (
+            "You selected 88 days from the date 2025-07-30\n"
+            "Next payment date 2025-10-26, 38 days have passed!\n"
+        )
+        self.assertEqual(
+            self.msg.event_datails_file(88, "2025-07-30", "2025-10-26", 38),
+            expected,
+        )
+
+    def test_payment_reminder(self):
+        self.assertEqual(
+            self.msg.payment_reminder(),
+            "Don't forget to pay, otherwise you'll become poorer",
+        )
+        self.assertEqual(
+            self.msg.payment_reminder("\n"),
+            "Don't forget to pay, otherwise you'll become poorer\n",
+        )
+
+    def test_event_footer(self):
+        bottom = self.msg.create_hash_symbols("test")["console"]["bottom"]
+        self.assertEqual(self.msg.event_footer(bottom), bottom + "\n")
+
+
+class TestMessageFormatterHashSymbols(unittest.TestCase):
+    def setUp(self):
+        self.msg = MessageFormatter()
+
+    def test_create_hash_symbols_console(self):
+        symbols = self.msg.create_hash_symbols("test")
+        # title_length = len("test") + 2 = 6; the top line uses 23 hashes per side.
+        # The console bottom line colors only the first 46 hashes, so it is
+        # intentionally not the same expression as styled_hash(46 + 6).
+        expected_console = {
+            "top": (STYLED_HASH * 23) + RESET_ALL,
+            "title": (STYLED_HASH * 6) + RESET_ALL,
+            "bottom": (STYLED_HASH * 46) + ("#" * 6) + RESET_ALL,
+        }
+        self.assertEqual(symbols["console"], expected_console)
+
+    def test_create_hash_symbols_file(self):
+        symbols = self.msg.create_hash_symbols("test")
+        expected_file = {
+            "top": "#" * 23,
+            "title": "#" * 6,
+            "bottom": ("#" * 46) + ("#" * 6),
+        }
+        self.assertEqual(symbols["file"], expected_file)
+        for value in symbols["file"].values():
+            self.assertNotIn("\x1b", value)
+
+    def test_hash_symbols_title_length_is_dynamic(self):
+        symbols = self.msg.create_hash_symbols("ab")
+        self.assertEqual(symbols["file"]["title"], "#" * 4)
+        self.assertEqual(symbols["file"]["bottom"], "#" * (46 + 4))
+
+
+class TestMessageFormatterDescription(unittest.TestCase):
+    def setUp(self):
+        self.msg = MessageFormatter()
+
+    def test_empty_description(self):
+        self.assertEqual(
+            self.msg.event_description(""),
+            f"{Fore.YELLOW}Description: NONE{RESET}",
+        )
+
+    def test_single_sentence_description(self):
+        self.assertEqual(
+            self.msg.event_description("Simple description"),
+            f"{Fore.YELLOW}Description: {RESET}Simple description",
+        )
+
+    def test_multi_sentence_description(self):
+        # Continuation lines are aligned under the text after "Description: "
+        # (13 spaces); this is pinned to catch formatting regressions.
+        expected = (
+            f"{Fore.YELLOW}Description: {RESET}First sentence.\n"
+            "             Second sentence.\n"
+            "             Third."
+        )
+        self.assertEqual(
+            self.msg.event_description(
+                "First sentence. Second sentence. Third."
+            ),
+            expected,
+        )
+
+    def test_description_without_final_dot(self):
+        self.assertEqual(
+            self.msg.event_description("One. Two"),
+            f"{Fore.YELLOW}Description: {RESET}One.\n"
+            "             Two",
+        )
+
+
+class TestMessageFormatterRemainingStatuses(unittest.TestCase):
+    def setUp(self):
+        self.msg = MessageFormatter()
+
+    def test_days_remaining_soon_zero(self):
+        console_msg, file_msg = self.msg.days_remaining_soon("2025-09-06", 0)
+        self.assertEqual(
+            console_msg,
+            f"Until the date {Fore.RED}2025-09-06{RESET} left "
+            f"{Fore.RED}0{RESET} days!!!",
+        )
+        self.assertEqual(file_msg, "Until the date 2025-09-06 left 0 days!!!")
+
+    def test_days_remaining_soon_boundary_five(self):
+        console_msg, file_msg = self.msg.days_remaining_soon("2025-09-06", 5)
+        self.assertEqual(
+            console_msg,
+            f"Until the date {Fore.RED}2025-09-06{RESET} left "
+            f"{Fore.RED}5{RESET} days!!!",
+        )
+        self.assertEqual(file_msg, "Until the date 2025-09-06 left 5 days!!!")
+
+    def test_days_passed(self):
+        console_msg, file_msg = self.msg.days_passed("2025-09-02", -4)
+        self.assertEqual(
+            console_msg,
+            f"After the date {Fore.RED}2025-09-02{RESET} has passed "
+            f"{Fore.RED}4{RESET} days!!!",
+        )
+        self.assertEqual(
+            file_msg,
+            "After the date 2025-09-02 has passed 4 days!!!",
+        )
+
+    def test_days_remaining_long(self):
+        console_msg, file_msg = self.msg.days_remaining_long()
+        self.assertEqual(console_msg, "More than 5 days left before the date")
+        self.assertEqual(file_msg, "More than 5 days left before the date")
+
+    def test_days_remaining_error(self):
+        console_msg, file_msg = self.msg.days_remaining_error(None)
+        self.assertEqual(
+            console_msg,
+            f"{Fore.RED}Error, days_remaining: {Fore.BLUE}None{RESET}",
+        )
+        self.assertEqual(file_msg, "Error, days_remaining: None")
+
+
+if __name__ == "__main__":
+    unittest.main()

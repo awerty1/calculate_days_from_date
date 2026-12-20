@@ -1,0 +1,358 @@
+import contextlib
+import io
+import os
+import tempfile
+import unittest
+from datetime import date
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from colorama import Fore, Style
+
+import main as main_module
+
+
+YELLOW = Fore.YELLOW
+RED = Fore.RED
+GREEN = Fore.GREEN
+RESET = Fore.RESET
+RESET_ALL = Style.RESET_ALL
+STYLED_HASH = Style.BRIGHT + Fore.WHITE + "#"
+REMINDER = "Don't forget to pay, otherwise you'll become poorer"
+
+
+class FixedDate(date):
+    # Freeze "today" so all expected dates and day counts are deterministic.
+    @classmethod
+    def today(cls):
+        return cls(2026, 6, 15)
+
+
+# Expected output is built explicitly here rather than by calling MessageFormatter.
+# These helpers are an independent characterization baseline for the refactoring:
+# if production formatting changes, the assertion fails instead of silently matching.
+def warning_text():
+    return (
+        f"{YELLOW}\n"
+        "====================================================================\n"
+        " IMPORTANT: Manual input data WILL NOT be saved to the source file!\n"
+        " Data will only be written to a separate report file.\n"
+        "====================================================================\n"
+        f"{RESET_ALL}"
+    )
+
+
+def notice_text():
+    return (
+        f"{YELLOW}\n"
+        "------------------------------------------------\n"
+        " Notice: Manual input mode selected.\n"
+        " Results will only be saved to the report file.\n"
+        " For permanent data storage, use file mode (F).\n"
+        "------------------------------------------------\n"
+        f"{RESET_ALL}"
+    )
+
+
+def console_hash_top():
+    return STYLED_HASH * 23 + RESET_ALL
+
+
+def console_hash_bottom(title):
+    return STYLED_HASH * 46 + "#" * (len(title) + 2) + RESET_ALL
+
+
+def file_hash_top():
+    return "#" * 23
+
+
+def file_hash_bottom(title):
+    return "#" * 46 + "#" * (len(title) + 2)
+
+
+def console_description(text):
+    if not text:
+        return f"{YELLOW}Description: NONE{RESET}"
+    sentences = []
+    current = []
+    for index, char in enumerate(text):
+        current.append(char)
+        if char == "." and (index == len(text) - 1 or text[index + 1] == " "):
+            sentences.append("".join(current).strip())
+            current = []
+    if current:
+        sentences.append("".join(current).strip())
+    if not sentences:
+        return f"{YELLOW}Description: NONE{RESET}"
+    result = f"{YELLOW}Description: {RESET}{sentences[0]}"
+    indent = " " * len("Description: ")
+    for sentence in sentences[1:]:
+        result += f"\n{indent}{sentence}"
+    return result
+
+
+def console_details(num_day, start_date, target_date, days_passed):
+    return (
+        f"You selected {RED}{num_day}{RESET} days from the date "
+        f"{GREEN}{start_date}{RESET}\n"
+        f"Next payment date {RED}{target_date}{RESET} , "
+        f"{RED}{days_passed}{RESET} days have passed!"
+    )
+
+
+def soon_console(target_date, days_left):
+    return (
+        f"Until the date {RED}{target_date}{RESET} left "
+        f"{RED}{days_left}{RESET} days!!!"
+    )
+
+
+def soon_file(target_date, days_left):
+    return f"Until the date {target_date} left {days_left} days!!!"
+
+
+def passed_console(target_date, days_passed):
+    return (
+        f"After the date {RED}{target_date}{RESET} has passed "
+        f"{RED}{days_passed}{RESET} days!!!"
+    )
+
+
+def passed_file(target_date, days_passed):
+    return f"After the date {target_date} has passed {days_passed} days!!!"
+
+
+def expected_console_event(
+    title,
+    description,
+    num_day,
+    start_date,
+    target_date,
+    days_passed,
+    status_console,
+):
+    top = console_hash_top()
+    bottom = console_hash_bottom(title)
+    return (
+        f"\n{top} {title} {top}\n"
+        f"{console_description(description)}\n"
+        f"{console_details(num_day, start_date, target_date, days_passed)}\n"
+        f"{status_console}\n"
+        f"{REMINDER}\n"
+        f"{bottom}\n\n"
+    )
+
+
+def expected_file_event(
+    title,
+    description,
+    num_day,
+    start_date,
+    target_date,
+    days_passed,
+    status_file,
+):
+    top = file_hash_top()
+    bottom = file_hash_bottom(title)
+    return (
+        f"\n{top} {title} {top}\n"
+        f"Description: {description}\n"
+        f"You selected {num_day} days from the date {start_date}\n"
+        f"Next payment date {target_date}, {days_passed} days have passed!\n"
+        f"{status_file}\n"
+        f"{REMINDER}\n"
+        f"{bottom}\n"
+    )
+
+
+class TestMainFlowCharacterization(unittest.TestCase):
+    def setUp(self):
+        self._old_cwd = os.getcwd()
+        self._tmp = tempfile.TemporaryDirectory()
+        os.chdir(self._tmp.name)
+
+    def tearDown(self):
+        os.chdir(self._old_cwd)
+        self._tmp.cleanup()
+
+    def _run_main(self, inputs):
+        # main() is called directly, so the final "Press Enter" input from
+        # the __main__ block must not run. Any extra input() call fails the test.
+        iterator = iter(inputs)
+
+        def fake_input(prompt=""):
+            try:
+                return next(iterator)
+            except StopIteration:
+                raise AssertionError(f"Unexpected input() call with prompt: {prompt!r}")
+
+        output = io.StringIO()
+        with patch("builtins.input", side_effect=fake_input):
+            with contextlib.redirect_stdout(output):
+                main_module.main()
+        return output.getvalue()
+
+    def _report_path(self):
+        return os.path.join(
+            os.getcwd(),
+            "Dates_from_history",
+            "2026-06-15",
+            "output_2026-06-15.txt",
+        )
+
+    def test_manual_mode_console_and_file_report(self):
+        # Four events cover SOON with 0 and 5 days left, LONG (>5),
+        # PASSED (<0), and a multi-sentence description.
+        events = [
+            {
+                "title": "today payment",
+                "description": "First sentence. Second sentence.",
+                "start": "2026-06-10",
+                "num": 5,
+                "target": "2026-06-15",
+                "passed": 5,
+                "status_console": soon_console("2026-06-15", 0),
+                "status_file": soon_file("2026-06-15", 0),
+            },
+            {
+                "title": "soon payment",
+                "description": "Soon desc",
+                "start": "2026-06-05",
+                "num": 15,
+                "target": "2026-06-20",
+                "passed": 10,
+                "status_console": soon_console("2026-06-20", 5),
+                "status_file": soon_file("2026-06-20", 5),
+            },
+            {
+                "title": "long payment",
+                "description": "Long desc",
+                "start": "2026-05-01",
+                "num": 100,
+                "target": "2026-08-09",
+                "passed": 45,
+                "status_console": "More than 5 days left before the date",
+                "status_file": "More than 5 days left before the date",
+            },
+            {
+                "title": "passed payment",
+                "description": "Passed desc",
+                "start": "2026-06-01",
+                "num": 5,
+                "target": "2026-06-06",
+                "passed": 14,
+                "status_console": passed_console("2026-06-06", 9),
+                "status_file": passed_file("2026-06-06", 9),
+            },
+        ]
+
+        inputs = [
+            "M",
+            ", ".join(event["start"] for event in events),
+            ", ".join(str(event["num"]) for event in events),
+            ", ".join(event["title"] for event in events),
+            ", ".join(event["description"] for event in events),
+        ]
+
+        with patch("date_utils.date", FixedDate), patch(
+            "file_utils.date", FixedDate
+        ):
+            stdout = self._run_main(inputs)
+
+        expected_stdout = (
+            warning_text()
+            + "\n"
+            + notice_text()
+            + "\n"
+            + f"{YELLOW}Enter 'Q' at any time to quit.{RESET}\n"
+        )
+        expected_report = ""
+        for event in events:
+            expected_stdout += expected_console_event(
+                event["title"],
+                event["description"],
+                event["num"],
+                event["start"],
+                event["target"],
+                event["passed"],
+                event["status_console"],
+            )
+            expected_report += expected_file_event(
+                event["title"],
+                event["description"],
+                event["num"],
+                event["start"],
+                event["target"],
+                event["passed"],
+                event["status_file"],
+            )
+
+        self.assertEqual(stdout, expected_stdout)
+        report_path = self._report_path()
+        self.assertTrue(os.path.isfile(report_path))
+        with open(report_path, encoding="utf-8") as report_file:
+            self.assertEqual(report_file.read(), expected_report)
+
+    def test_file_mode_console_and_file_report(self):
+        # Replace main.date_calculation with a stub so tests never read the user's
+        # gitignored personal data file.
+        fake_config = SimpleNamespace(
+            start_dates=["2026-06-10", "2026-06-01"],
+            num_days_list=[8, 5],
+            titles=["alpha", "beta"],
+            descriptions=["Alpha desc", "Beta desc"],
+        )
+
+        with patch("date_utils.date", FixedDate), patch(
+            "file_utils.date", FixedDate
+        ), patch.object(main_module, "date_calculation", fake_config):
+            stdout = self._run_main(["F"])
+
+        expected_stdout = warning_text() + "\n"
+        expected_stdout += expected_console_event(
+            "alpha",
+            "Alpha desc",
+            8,
+            "2026-06-10",
+            "2026-06-18",
+            5,
+            soon_console("2026-06-18", 3),
+        )
+        expected_stdout += expected_console_event(
+            "beta",
+            "Beta desc",
+            5,
+            "2026-06-01",
+            "2026-06-06",
+            14,
+            passed_console("2026-06-06", 9),
+        )
+
+        expected_report = expected_file_event(
+            "alpha",
+            "Alpha desc",
+            8,
+            "2026-06-10",
+            "2026-06-18",
+            5,
+            soon_file("2026-06-18", 3),
+        )
+        expected_report += expected_file_event(
+            "beta",
+            "Beta desc",
+            5,
+            "2026-06-01",
+            "2026-06-06",
+            14,
+            passed_file("2026-06-06", 9),
+        )
+
+        self.assertEqual(stdout, expected_stdout)
+        report_path = self._report_path()
+        self.assertTrue(os.path.isfile(report_path))
+        with open(report_path, encoding="utf-8") as report_file:
+            self.assertEqual(report_file.read(), expected_report)
+
+
+if __name__ == "__main__":
+    unittest.main()
