@@ -4,8 +4,8 @@ init(autoreset=True)
 import sys
 from datetime import date
 
+import cli
 import config_loader
-import date_calculation
 import domain
 import file_utils
 from input_utils import input_manual
@@ -22,26 +22,28 @@ def select_mode(msg):
         print(msg.invalid_input(choice))
 
 
-def collect_events(mode):
+def collect_events(mode, config_path=None):
     """Return events for the selected mode, or None if the user quits."""
     if mode == "M":
         return input_manual()
     if mode == "F":
-        return config_loader.load_events_from_module(date_calculation)
+        path = config_path if config_path is not None else cli.find_default_config()
+        return config_loader.load_events_from_file(path)
     return None
 
 
-def render_and_save(events, today, msg):
+def render_and_save(events, today, msg, history_dir=None):
     """Calculate results, write the report file and print console blocks."""
     results = domain.calculate_events(events, today)
     content = msg.file_report(results)
-    output_filename = file_utils.create_output_filename(today)
+    base_dir = cli.default_history_dir() if history_dir is None else history_dir
+    output_filename = file_utils.create_output_filename(today, base_dir=base_dir)
     file_utils.write_report(output_filename, content)
     for result in results:
         print(msg.console_event_block(result))
 
 
-def main(today=None):
+def main(today=None, config_path=None, history_dir=None):
     """Run one CLI scenario.
 
     Returns a tuple ``(exit_code, wait_for_enter)``: ``(0, True)`` after a
@@ -61,12 +63,12 @@ def main(today=None):
         if mode == "M":
             print(msg.manual_mode_notice())
 
-        events = collect_events(mode)
+        events = collect_events(mode, config_path=config_path)
         if events is None:
             print(msg.exiting())
             return 0, False
 
-        render_and_save(events, today, msg)
+        render_and_save(events, today, msg, history_dir=history_dir)
         return 0, True
     except (KeyboardInterrupt, EOFError):
         print(msg.input_interrupted())
@@ -85,9 +87,11 @@ def main(today=None):
         return 1, False
 
 
-def run_cli(today=None):
+def run_cli(today=None, config_path=None, history_dir=None):
     """Run the CLI and pause for Enter only after a report is rendered."""
-    exit_code, wait_for_enter = main(today=today)
+    exit_code, wait_for_enter = main(
+        today=today, config_path=config_path, history_dir=history_dir
+    )
     if wait_for_enter:
         try:
             input(MessageFormatter().exit_prompt())
@@ -97,4 +101,4 @@ def run_cli(today=None):
 
 
 if __name__ == '__main__':
-    sys.exit(run_cli())
+    sys.exit(cli.run())

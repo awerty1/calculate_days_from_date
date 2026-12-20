@@ -1,4 +1,8 @@
-"""Load and validate event lists from a configuration module."""
+"""Load and validate event lists from configuration files or modules."""
+
+import importlib.util
+import json
+from pathlib import Path
 
 import domain
 
@@ -6,6 +10,11 @@ import domain
 INTERVAL_ATTRIBUTES = ("start_dates", "num_days_list", "titles", "descriptions")
 TARGET_ATTRIBUTE = "target_events"
 TARGET_ALLOWED_KEYS = ("target_date", "title", "description")
+
+JSON_INTERVAL_FIELDS = ("kind", "start_date", "num_days", "title", "description")
+JSON_INTERVAL_REQUIRED = ("start_date", "num_days", "title")
+JSON_TARGET_FIELDS = ("kind", "target_date", "title", "description")
+JSON_TARGET_REQUIRED = ("target_date", "title")
 
 
 class ConfigError(Exception):
@@ -84,6 +93,176 @@ def _load_interval_events(module):
                 f"Invalid interval event at index {index}: {error}"
             ) from None
     return events
+
+
+def load_events_from_file(path):
+    """Load events from a ``.json`` or legacy ``.py`` config file."""
+    path = Path(path)
+    if not path.is_file():
+        raise ConfigError(f"Config file not found: {path}")
+
+    suffix = path.suffix.lower()
+    if suffix == ".json":
+        return load_events_from_json(path)
+    if suffix == ".py":
+        return load_events_from_py(path)
+
+    raise ConfigError(
+        f"Unsupported config file extension {suffix!r} for {path}: "
+        "expected .json or .py"
+    )
+
+
+def load_events_from_json(path):
+    """Load and validate the external JSON config format."""
+    path = Path(path)
+    try:
+        with path.open("r", encoding="utf-8") as config_file:
+            data = json.load(config_file)
+    except json.JSONDecodeError as error:
+        raise ConfigError(
+            f"Invalid JSON in {path}: {error.msg} "
+            f"(line {error.lineno}, column {error.colno})"
+        ) from None
+    except (OSError, UnicodeError) as error:
+        raise ConfigError(
+            f"Cannot read JSON config {path}: {error}"
+        ) from None
+
+    if not isinstance(data, dict):
+        raise ConfigError("Config root must be a JSON object")
+    if "events" not in data:
+        raise ConfigError("Config must contain an 'events' list")
+
+    unknown_root_keys = sorted(set(data) - {"events"})
+    if unknown_root_keys:
+        raise ConfigError(
+            "Unknown top-level config keys: " + ", ".join(unknown_root_keys)
+        )
+
+    raw_events = data["events"]
+    if not isinstance(raw_events, list):
+        raise ConfigError("'events' must be a list")
+
+    return [
+        _load_json_event(raw_event, index)
+        for index, raw_event in enumerate(raw_events)
+    ]
+
+
+def _load_json_event(raw_event, index):
+    if not isinstance(raw_event, dict):
+        raise ConfigError(f"events[{index}] must be an object")
+    if "kind" not in raw_event:
+        raise ConfigError(f"events[{index}] missing required field: kind")
+
+    kind = raw_event["kind"]
+    if not isinstance(kind, str):
+        raise ConfigError(f"events[{index}].kind must be a string")
+    if kind == "interval":
+        return _load_json_interval(raw_event, index)
+    if kind == "target":
+        return _load_json_target(raw_event, index)
+    raise ConfigError(
+        f"events[{index}].kind must be 'interval' or 'target', got {kind!r}"
+    )
+
+
+def _validate_json_fields(raw_event, index, allowed_fields, required_fields):
+    missing_fields = [name for name in required_fields if name not in raw_event]
+    if missing_fields:
+        raise ConfigError(
+            f"events[{index}] missing required fields: "
+            + ", ".join(missing_fields)
+        )
+
+    unknown_fields = sorted(set(raw_event) - set(allowed_fields))
+    if unknown_fields:
+        raise ConfigError(
+            f"events[{index}] has unknown fields: " + ", ".join(unknown_fields)
+        )
+
+
+def _validate_json_string(raw_event, index, field):
+    value = raw_event[field]
+    if not isinstance(value, str):
+        raise ConfigError(
+            f"events[{index}].{field} must be a string"
+        )
+    return value
+
+
+def _parse_json_date(value, index, field):
+    try:
+        return domain.parse_date(value)
+    except domain.InvalidDateError:
+        raise ConfigError(
+            f"events[{index}].{field}: invalid date {value!r} "
+            "(expected YYYY-MM-DD)"
+        ) from None
+
+
+def _load_json_interval(raw_event, index):
+    _validate_json_fields(
+        raw_event, index, JSON_INTERVAL_FIELDS, JSON_INTERVAL_REQUIRED
+    )
+    start_date_str = _validate_json_string(raw_event, index, "start_date")
+    title = _validate_json_string(raw_event, index, "title")
+    description = raw_event.get("description", "")
+    if not isinstance(description, str):
+        raise ConfigError(f"events[{index}].description must be a string")
+
+    num_days = raw_event["num_days"]
+    if not isinstance(num_days, int) or isinstance(num_days, bool):
+        raise ConfigError(
+            f"events[{index}].num_days must be an integer (not bool)"
+        )
+
+    return domain.Event.interval(
+        title=title,
+        description=description,
+        start_date=_parse_json_date(start_date_str, index, "start_date"),
+        num_days=num_days,
+    )
+
+
+def _load_json_target(raw_event, index):
+    _validate_json_fields(
+        raw_event, index, JSON_TARGET_FIELDS, JSON_TARGET_REQUIRED
+    )
+    target_date_str = _validate_json_string(raw_event, index, "target_date")
+    title = _validate_json_string(raw_event, index, "title")
+    description = raw_event.get("description", "")
+    if not isinstance(description, str):
+        raise ConfigError(f"events[{index}].description must be a string")
+
+    return domain.Event.target(
+        title=title,
+        description=description,
+        target_date=_parse_json_date(target_date_str, index, "target_date"),
+    )
+
+
+def load_events_from_py(path):
+    """Load events from a legacy Python config file by its path."""
+    path = Path(path)
+    if not path.is_file():
+        raise ConfigError(f"Config file not found: {path}")
+    spec = importlib.util.spec_from_file_location(
+        f"_calc_config_{path.stem}", path
+    )
+    if spec is None or spec.loader is None:
+        raise ConfigError(f"Cannot load Python config file: {path}")
+
+    module = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(module)
+    except Exception as error:
+        raise ConfigError(
+            f"Failed to load Python config {path}: {error}"
+        ) from None
+
+    return load_events_from_module(module)
 
 
 def _load_target_events(raw_target_events):

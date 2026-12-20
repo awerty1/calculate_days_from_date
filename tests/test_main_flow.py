@@ -205,11 +205,25 @@ class TestMainFlowCharacterization(unittest.TestCase):
         os.chdir(self._old_cwd)
         self._tmp.cleanup()
 
-    def _run_main(self, inputs, today=date(2026, 6, 15)):
-        stdout, _ = self._run_main_result(inputs, today=today)
+    def _write_config(self, **values):
+        path = os.path.join(self._tmp.name, "test_config.py")
+        content = "".join(f"{name} = {value!r}\n" for name, value in values.items())
+        with open(path, "w", encoding="utf-8") as config_file:
+            config_file.write(content)
+        return path
+
+    def _run_main(self, inputs, today=date(2026, 6, 15), config_path=None):
+        stdout, _ = self._run_main_result(
+            inputs, today=today, config_path=config_path
+        )
         return stdout
 
-    def _run_main_result(self, inputs, today=date(2026, 6, 15)):
+    def _history_dir(self):
+        return os.path.join(self._tmp.name, "Dates_from_history")
+
+    def _run_main_result(
+        self, inputs, today=date(2026, 6, 15), config_path=None
+    ):
         # main() is called directly, so the final "Press Enter" input from
         # the __main__ block must not run. Any extra input() call fails the test.
         # Passing today keeps dates deterministic without touching date.today().
@@ -224,10 +238,16 @@ class TestMainFlowCharacterization(unittest.TestCase):
         output = io.StringIO()
         with patch("builtins.input", side_effect=fake_input):
             with contextlib.redirect_stdout(output):
-                result = main_module.main(today=today)
+                result = main_module.main(
+                    today=today,
+                    config_path=config_path,
+                    history_dir=self._history_dir(),
+                )
         return output.getvalue(), result
 
-    def _run_cli_result(self, inputs, today=date(2026, 6, 15)):
+    def _run_cli_result(
+        self, inputs, today=date(2026, 6, 15), config_path=None
+    ):
         iterator = iter(inputs)
         prompts = []
 
@@ -241,7 +261,11 @@ class TestMainFlowCharacterization(unittest.TestCase):
         output = io.StringIO()
         with patch("builtins.input", side_effect=fake_input):
             with contextlib.redirect_stdout(output):
-                exit_code = main_module.run_cli(today=today)
+                exit_code = main_module.run_cli(
+                    today=today,
+                    config_path=config_path,
+                    history_dir=self._history_dir(),
+                )
         return output.getvalue(), exit_code, prompts
 
     def _report_path(self):
@@ -344,17 +368,18 @@ class TestMainFlowCharacterization(unittest.TestCase):
             self.assertEqual(report_file.read(), expected_report)
 
     def test_file_mode_console_and_file_report(self):
-        # Replace main.date_calculation with a stub so tests never read the user's
+        # Use a temporary legacy config file so tests never touch the user's
         # gitignored personal data file.
-        fake_config = SimpleNamespace(
+        config_path = self._write_config(
             start_dates=["2026-06-10", "2026-06-01"],
             num_days_list=[8, 5],
             titles=["alpha", "beta"],
             descriptions=["Alpha desc", "Beta desc"],
         )
 
-        with patch.object(main_module, "date_calculation", fake_config):
-            stdout = self._run_main(["F"], today=date(2026, 6, 15))
+        stdout = self._run_main(
+            ["F"], today=date(2026, 6, 15), config_path=config_path
+        )
 
         expected_stdout = warning_text() + "\n"
         expected_stdout += expected_console_event(
@@ -404,15 +429,13 @@ class TestMainFlowCharacterization(unittest.TestCase):
     def test_invalid_date_prints_message_without_traceback(self):
         # A bad date must be reported through MessageFormatter and end the run,
         # like the previous implementation returned None after printing an error.
-        fake_config = SimpleNamespace(
+        config_path = self._write_config(
             start_dates=["2026/06/10"],
             num_days_list=[8],
             titles=["alpha"],
             descriptions=["Alpha desc"],
         )
-
-        with patch.object(main_module, "date_calculation", fake_config):
-            stdout, result = self._run_main_result(["F"])
+        stdout, result = self._run_main_result(["F"], config_path=config_path)
 
         expected_stdout = warning_text() + "\n"
         expected_stdout += (
@@ -427,15 +450,13 @@ class TestMainFlowCharacterization(unittest.TestCase):
         self.assertFalse(os.path.exists(self._report_path()))
 
     def test_date_overflow_prints_message_without_traceback(self):
-        fake_config = SimpleNamespace(
+        config_path = self._write_config(
             start_dates=["9999-12-31"],
             num_days_list=[1],
             titles=["alpha"],
             descriptions=["Alpha desc"],
         )
-
-        with patch.object(main_module, "date_calculation", fake_config):
-            stdout, result = self._run_main_result(["F"])
+        stdout, result = self._run_main_result(["F"], config_path=config_path)
 
         expected_stdout = warning_text() + "\n"
         expected_stdout += (
@@ -449,14 +470,12 @@ class TestMainFlowCharacterization(unittest.TestCase):
         self.assertFalse(os.path.exists(self._report_path()))
 
     def test_config_error_prints_message_without_traceback(self):
-        fake_config = SimpleNamespace(
+        config_path = self._write_config(
             start_dates=["2026-06-10"],
             num_days_list=[8],
             titles=["alpha"],
         )
-
-        with patch.object(main_module, "date_calculation", fake_config):
-            stdout, result = self._run_main_result(["F"])
+        stdout, result = self._run_main_result(["F"], config_path=config_path)
 
         expected_stdout = warning_text() + "\n"
         expected_stdout += (
@@ -468,15 +487,13 @@ class TestMainFlowCharacterization(unittest.TestCase):
         self.assertFalse(os.path.exists(self._report_path()))
 
     def test_config_length_mismatch_prints_message(self):
-        fake_config = SimpleNamespace(
+        config_path = self._write_config(
             start_dates=["2026-06-10", "2026-06-01"],
             num_days_list=[8],
             titles=["alpha"],
             descriptions=["Alpha desc"],
         )
-
-        with patch.object(main_module, "date_calculation", fake_config):
-            stdout, result = self._run_main_result(["F"])
+        stdout, result = self._run_main_result(["F"], config_path=config_path)
 
         expected_stdout = warning_text() + "\n"
         expected_stdout += (
@@ -489,23 +506,34 @@ class TestMainFlowCharacterization(unittest.TestCase):
         self.assertFalse(os.path.exists(self._report_path()))
 
     def test_file_write_error_prints_message_and_returns_error_code(self):
-        fake_config = SimpleNamespace(
+        config_path = self._write_config(
             start_dates=["2026-06-10"],
             num_days_list=[8],
             titles=["alpha"],
             descriptions=["Alpha desc"],
         )
-
-        with patch.object(main_module, "date_calculation", fake_config), patch.object(
+        with patch.object(
             main_module.file_utils,
             "write_report",
             side_effect=OSError("disk full"),
         ):
-            stdout, result = self._run_main_result(["F"])
+            stdout, result = self._run_main_result(
+                ["F"], config_path=config_path
+            )
 
         expected_stdout = warning_text() + "\n"
         expected_stdout += f"{RED}File error: disk full{RESET}\n"
         self.assertEqual(stdout, expected_stdout)
+        self.assertEqual(result, (1, False))
+        self.assertFalse(os.path.exists(self._report_path()))
+
+    def test_missing_explicit_config_prints_config_error(self):
+        missing_path = os.path.join(self._tmp.name, "missing.json")
+        stdout, result = self._run_main_result(
+            ["F"], config_path=missing_path
+        )
+
+        self.assertIn("Config error: Config file not found:", stdout)
         self.assertEqual(result, (1, False))
         self.assertFalse(os.path.exists(self._report_path()))
 
@@ -614,7 +642,7 @@ class TestMainFlowCharacterization(unittest.TestCase):
             self.assertEqual(report_file.read(), expected_report)
 
     def test_file_mode_mixed_interval_and_target_events(self):
-        fake_config = SimpleNamespace(
+        config_path = self._write_config(
             start_dates=["2026-06-10"],
             num_days_list=[8],
             titles=["alpha"],
@@ -632,8 +660,7 @@ class TestMainFlowCharacterization(unittest.TestCase):
             ],
         )
 
-        with patch.object(main_module, "date_calculation", fake_config):
-            stdout = self._run_main(["F"])
+        stdout = self._run_main(["F"], config_path=config_path)
 
         expected_stdout = warning_text() + "\n"
         expected_stdout += expected_console_event(
@@ -685,6 +712,85 @@ class TestMainFlowCharacterization(unittest.TestCase):
         self.assertTrue(os.path.isfile(report_path))
         with open(report_path, encoding="utf-8") as report_file:
             self.assertEqual(report_file.read(), expected_report)
+
+    def test_file_mode_json_config_console_and_file_report(self):
+        config_path = os.path.join(self._tmp.name, "events.json")
+        with open(config_path, "w", encoding="utf-8") as config_file:
+            config_file.write(
+                '{"events": ['
+                '{"kind": "interval", "start_date": "2026-06-10", '
+                '"num_days": 8, "title": "alpha", "description": "Alpha desc"}, '
+                '{"kind": "target", "target_date": "2026-06-20", '
+                '"title": "beta"}'
+                "]}"
+            )
+
+        stdout = self._run_main(["F"], config_path=config_path)
+
+        expected_stdout = warning_text() + "\n"
+        expected_stdout += expected_console_event(
+            "alpha",
+            "Alpha desc",
+            8,
+            "2026-06-10",
+            "2026-06-18",
+            5,
+            soon_console("2026-06-18", 3),
+        )
+        expected_stdout += expected_console_target_event(
+            "beta",
+            "",
+            "2026-06-20",
+            soon_console("2026-06-20", 5),
+        )
+        expected_report = expected_file_event(
+            "alpha",
+            "Alpha desc",
+            8,
+            "2026-06-10",
+            "2026-06-18",
+            5,
+            soon_file("2026-06-18", 3),
+        )
+        expected_report += expected_file_target_event(
+            "beta",
+            "",
+            "2026-06-20",
+            soon_file("2026-06-20", 5),
+        )
+
+        self.assertEqual(stdout, expected_stdout)
+        report_path = self._report_path()
+        self.assertTrue(os.path.isfile(report_path))
+        with open(report_path, encoding="utf-8") as report_file:
+            self.assertEqual(report_file.read(), expected_report)
+
+    def test_default_config_and_history_dir_use_app_dir(self):
+        config_path = self._write_config(
+            start_dates=["2026-06-10"],
+            num_days_list=[8],
+            titles=["alpha"],
+            descriptions=["Alpha desc"],
+        )
+        # _write_config uses test_config.py; expose it under the default name.
+        default_config = os.path.join(self._tmp.name, "date_calculation.py")
+        os.replace(config_path, default_config)
+
+        output = io.StringIO()
+        with patch.object(
+            main_module.cli, "default_app_dir", return_value=self._path(self._tmp.name)
+        ), patch("builtins.input", side_effect=["F"]):
+            with contextlib.redirect_stdout(output):
+                result = main_module.main(today=date(2026, 6, 15))
+
+        self.assertEqual(result, (0, True))
+        self.assertTrue(os.path.isfile(self._report_path()))
+
+    @staticmethod
+    def _path(value):
+        from pathlib import Path
+
+        return Path(value)
 
     def test_manual_mode_invalid_event_kind_reprompts(self):
         stdout = self._run_main(["M", "X", "Q"])
@@ -752,15 +858,16 @@ class TestMainFlowCharacterization(unittest.TestCase):
         )
 
     def test_run_cli_waits_for_enter_after_successful_report(self):
-        fake_config = SimpleNamespace(
+        config_path = self._write_config(
             start_dates=["2026-06-10"],
             num_days_list=[8],
             titles=["alpha"],
             descriptions=["Alpha desc"],
         )
 
-        with patch.object(main_module, "date_calculation", fake_config):
-            stdout, exit_code, prompts = self._run_cli_result(["F", ""])
+        stdout, exit_code, prompts = self._run_cli_result(
+            ["F", ""], config_path=config_path
+        )
 
         self.assertEqual(exit_code, 0)
         self.assertEqual(len(prompts), 2)
@@ -771,14 +878,15 @@ class TestMainFlowCharacterization(unittest.TestCase):
         self.assertTrue(os.path.isfile(self._report_path()))
 
     def test_run_cli_does_not_wait_for_enter_after_config_error(self):
-        fake_config = SimpleNamespace(
+        config_path = self._write_config(
             start_dates=["2026-06-10"],
             num_days_list=[8],
             titles=["alpha"],
         )
 
-        with patch.object(main_module, "date_calculation", fake_config):
-            stdout, exit_code, prompts = self._run_cli_result(["F"])
+        stdout, exit_code, prompts = self._run_cli_result(
+            ["F"], config_path=config_path
+        )
 
         self.assertEqual(exit_code, 1)
         self.assertEqual(len(prompts), 1)

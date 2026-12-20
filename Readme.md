@@ -4,13 +4,59 @@
 Sometimes you need to calculate the number of days to pay for a particular service. 
 This can be done with this script to find out the exact date.
 You can also set negative numbers from the current date.
-Manual input and from a config file are supported.
+Events can be defined either as `start_date + num_days` (interval) or as an explicit target date
+(target), so you can see how many days are left until or have passed after a date.
+Manual input and external config files (JSON or legacy Python) are supported.
 
 ## HOW TO USE
-1. Set the dates in the list `start_dates` from which you want to calculate the date for payment 
-in the file `date_calculation_example.py`
-2. Set numbers of days in the list `num_days_list` in the file `date_calculation_example.py`
-3. Click to **RUN** button
+1. Describe events in a JSON config file (see the format below and `date_calculation_example.json`).
+   The legacy Python format (`date_calculation_example.py`) is still supported.
+2. Optionally pass `--config PATH` to choose the config file and `--history-dir PATH` to choose the
+   base directory for reports. Without `--config`, the program looks for `date_calculation.json`
+   next to the executable/project, then for legacy `date_calculation.py`.
+3. Click to **RUN** button (or run `python main.py`).
+
+Reports are saved as `<base_dir>/YYYY-MM-DD/output_YYYY-MM-DD[_N].txt`. By default `<base_dir>` is
+`Dates_from_history` in the folder containing the executable (or the project root when run as a
+script); `--history-dir` overrides it.
+
+## Config file format
+
+JSON config (`date_calculation.json` or the file passed via `--config`):
+```json
+{
+  "events": [
+    {
+      "kind": "interval",
+      "start_date": "2026-11-12",
+      "num_days": 88,
+      "title": "phone 1 my",
+      "description": "Payment for my phone."
+    },
+    {
+      "kind": "target",
+      "target_date": "2027-01-15",
+      "title": "Meter verification",
+      "description": "Time before meter verification"
+    }
+  ]
+}
+```
+- `kind` is required: `"interval"` or `"target"`.
+- `interval`: required `start_date` (`YYYY-MM-DD`), `num_days` (integer) and `title`; `description`
+  is optional (defaults to `""`).
+- `target`: required `target_date` (`YYYY-MM-DD`) and `title`; `description` is optional.
+
+Legacy Python config keeps the lists `start_dates`, `num_days_list`, `titles`, `descriptions` and
+the optional `target_events` list of dicts (`target_date`, `title`, optional `description`).
+
+## Command line arguments
+```
+python main.py [--config PATH] [--history-dir PATH]
+```
+- `--config PATH` — path to a `.json` config or a legacy `.py` config.
+- `--history-dir PATH` — base directory for report files instead of `Dates_from_history`
+  (default: `Dates_from_history` in the folder next to the executable or project root).
 
 
 # Program example
@@ -95,7 +141,10 @@ Press "Enter" for exit...
 **Note:** `Press "Enter" for exit...` is shown only after a report is generated. Entering `Q` exits immediately without this pause.
 
 # TESTS
-The test file is located in the `test` folder. It is called `test_code.py`
+The tests are in the `tests` folder (`unittest`). Run them from the project root:
+```
+.venv\Scripts\python.exe -m unittest discover -s tests
+```
 
 
 # TODO BLOCK

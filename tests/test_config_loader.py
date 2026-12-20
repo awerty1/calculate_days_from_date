@@ -1,3 +1,6 @@
+import json
+import os
+import tempfile
 import unittest
 from datetime import date
 from types import SimpleNamespace
@@ -310,6 +313,459 @@ class TestLoadTargetEventsValidation(unittest.TestCase):
                 [{"target_date": date(2027, 1, 15), "title": "Meter verification"}]
             )
         self.assertIn("target_date must be a string", str(context.exception))
+
+
+class TestLoadJsonConfig(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def _write_json(self, content, name="events.json"):
+        path = os.path.join(self._tmp.name, name)
+        with open(path, "w", encoding="utf-8") as config_file:
+            if isinstance(content, str):
+                config_file.write(content)
+            else:
+                json.dump(content, config_file, ensure_ascii=False)
+        return path
+
+    def test_valid_mixed_json_returns_events(self):
+        path = self._write_json(
+            {
+                "events": [
+                    {
+                        "kind": "interval",
+                        "start_date": "2026-11-12",
+                        "num_days": 88,
+                        "title": "phone 1 my",
+                        "description": "Payment for my phone.",
+                    },
+                    {
+                        "kind": "target",
+                        "target_date": "2027-01-15",
+                        "title": "Meter verification",
+                        "description": "Time before meter verification",
+                    },
+                ]
+            }
+        )
+
+        events = config_loader.load_events_from_json(path)
+
+        self.assertEqual(
+            events,
+            [
+                domain.Event.interval(
+                    "phone 1 my",
+                    "Payment for my phone.",
+                    date(2026, 11, 12),
+                    88,
+                ),
+                domain.Event.target(
+                    "Meter verification",
+                    "Time before meter verification",
+                    date(2027, 1, 15),
+                ),
+            ],
+        )
+
+    def test_description_defaults_to_empty_string(self):
+        path = self._write_json(
+            {
+                "events": [
+                    {
+                        "kind": "interval",
+                        "start_date": "2026-11-12",
+                        "num_days": 1,
+                        "title": "alpha",
+                    },
+                    {
+                        "kind": "target",
+                        "target_date": "2027-01-15",
+                        "title": "beta",
+                    },
+                ]
+            }
+        )
+
+        events = config_loader.load_events_from_json(path)
+
+        self.assertEqual([event.description for event in events], ["", ""])
+
+    def test_empty_events_list(self):
+        path = self._write_json({"events": []})
+
+        self.assertEqual(config_loader.load_events_from_json(path), [])
+
+    def test_unicode_text_is_loaded_from_utf8(self):
+        path = self._write_json(
+            {
+                "events": [
+                    {
+                        "kind": "target",
+                        "target_date": "2027-01-15",
+                        "title": "проверка счётчика",
+                        "description": "описание",
+                    }
+                ]
+            }
+        )
+
+        events = config_loader.load_events_from_json(path)
+
+        self.assertEqual(events[0].title, "проверка счётчика")
+        self.assertEqual(events[0].description, "описание")
+
+    def test_invalid_json_reports_location_and_path(self):
+        path = self._write_json('{"events": [')
+
+        with self.assertRaises(config_loader.ConfigError) as context:
+            config_loader.load_events_from_json(path)
+
+        message = str(context.exception)
+        self.assertIn("Invalid JSON", message)
+        self.assertIn(path, message)
+        self.assertIn("line", message)
+        self.assertIn("column", message)
+
+    def test_invalid_utf8_raises_config_error(self):
+        path = os.path.join(self._tmp.name, "broken.json")
+        with open(path, "wb") as config_file:
+            config_file.write(b'{"events": ["\xff"]}')
+
+        with self.assertRaises(config_loader.ConfigError) as context:
+            config_loader.load_events_from_json(path)
+
+        self.assertIn("Cannot read JSON config", str(context.exception))
+
+    def test_non_object_root_is_rejected(self):
+        path = self._write_json([])
+
+        with self.assertRaises(config_loader.ConfigError) as context:
+            config_loader.load_events_from_json(path)
+
+        self.assertIn("root must be a JSON object", str(context.exception))
+
+    def test_missing_events_is_rejected(self):
+        path = self._write_json({})
+
+        with self.assertRaises(config_loader.ConfigError) as context:
+            config_loader.load_events_from_json(path)
+
+        self.assertIn("must contain an 'events' list", str(context.exception))
+
+    def test_unknown_root_key_is_rejected(self):
+        path = self._write_json({"events": [], "extra": 1})
+
+        with self.assertRaises(config_loader.ConfigError) as context:
+            config_loader.load_events_from_json(path)
+
+        message = str(context.exception)
+        self.assertIn("Unknown top-level config keys", message)
+        self.assertIn("extra", message)
+
+    def test_events_must_be_list(self):
+        path = self._write_json({"events": {}})
+
+        with self.assertRaises(config_loader.ConfigError) as context:
+            config_loader.load_events_from_json(path)
+
+        self.assertIn("'events' must be a list", str(context.exception))
+
+    def test_event_must_be_object(self):
+        path = self._write_json({"events": ["bad"]})
+
+        with self.assertRaises(config_loader.ConfigError) as context:
+            config_loader.load_events_from_json(path)
+
+        self.assertIn("events[0] must be an object", str(context.exception))
+
+    def test_missing_kind(self):
+        path = self._write_json({"events": [{"title": "alpha"}]})
+
+        with self.assertRaises(config_loader.ConfigError) as context:
+            config_loader.load_events_from_json(path)
+
+        message = str(context.exception)
+        self.assertIn("events[0]", message)
+        self.assertIn("kind", message)
+
+    def test_non_string_kind(self):
+        path = self._write_json({"events": [{"kind": 1}]})
+
+        with self.assertRaises(config_loader.ConfigError) as context:
+            config_loader.load_events_from_json(path)
+
+        self.assertIn("events[0].kind must be a string", str(context.exception))
+
+    def test_unknown_kind(self):
+        path = self._write_json({"events": [{"kind": "other"}]})
+
+        with self.assertRaises(config_loader.ConfigError) as context:
+            config_loader.load_events_from_json(path)
+
+        message = str(context.exception)
+        self.assertIn("events[0].kind must be 'interval' or 'target'", message)
+        self.assertIn("'other'", message)
+
+    def test_missing_required_interval_fields(self):
+        path = self._write_json({"events": [{"kind": "interval"}]})
+
+        with self.assertRaises(config_loader.ConfigError) as context:
+            config_loader.load_events_from_json(path)
+
+        message = str(context.exception)
+        self.assertIn("events[0] missing required fields", message)
+        for field in ("start_date", "num_days", "title"):
+            self.assertIn(field, message)
+
+    def test_missing_required_target_fields(self):
+        path = self._write_json({"events": [{"kind": "target"}]})
+
+        with self.assertRaises(config_loader.ConfigError) as context:
+            config_loader.load_events_from_json(path)
+
+        message = str(context.exception)
+        self.assertIn("events[0] missing required fields", message)
+        self.assertIn("target_date", message)
+        self.assertIn("title", message)
+
+    def test_unknown_event_field_is_rejected(self):
+        path = self._write_json(
+            {
+                "events": [
+                    {
+                        "kind": "target",
+                        "target_date": "2027-01-15",
+                        "title": "alpha",
+                        "start_date": "2026-01-01",
+                    }
+                ]
+            }
+        )
+
+        with self.assertRaises(config_loader.ConfigError) as context:
+            config_loader.load_events_from_json(path)
+
+        message = str(context.exception)
+        self.assertIn("events[0] has unknown fields", message)
+        self.assertIn("start_date", message)
+
+    def test_invalid_interval_field_types(self):
+        base = {
+            "kind": "interval",
+            "start_date": "2026-11-12",
+            "num_days": 8,
+            "title": "alpha",
+        }
+        cases = [
+            ("start_date", 20261112, "start_date must be a string"),
+            ("num_days", "8", "num_days must be an integer"),
+            ("num_days", True, "num_days must be an integer"),
+            ("num_days", 8.0, "num_days must be an integer"),
+            ("title", 123, "title must be a string"),
+            ("description", 123, "description must be a string"),
+        ]
+        for field, value, expected in cases:
+            with self.subTest(field=field, value=value):
+                event = dict(base, **{field: value})
+                path = self._write_json({"events": [event]})
+                with self.assertRaises(config_loader.ConfigError) as context:
+                    config_loader.load_events_from_json(path)
+                self.assertIn("events[0]", str(context.exception))
+                self.assertIn(expected, str(context.exception))
+
+    def test_invalid_target_field_types(self):
+        base = {
+            "kind": "target",
+            "target_date": "2027-01-15",
+            "title": "alpha",
+        }
+        cases = [
+            ("target_date", 20270115, "target_date must be a string"),
+            ("title", 123, "title must be a string"),
+            ("description", 123, "description must be a string"),
+        ]
+        for field, value, expected in cases:
+            with self.subTest(field=field, value=value):
+                event = dict(base, **{field: value})
+                path = self._write_json({"events": [event]})
+                with self.assertRaises(config_loader.ConfigError) as context:
+                    config_loader.load_events_from_json(path)
+                self.assertIn("events[0]", str(context.exception))
+                self.assertIn(expected, str(context.exception))
+
+    def test_invalid_dates_are_reported_with_event_and_field(self):
+        cases = [
+            (
+                {
+                    "kind": "interval",
+                    "start_date": "2026/11/12",
+                    "num_days": 8,
+                    "title": "alpha",
+                },
+                "events[0].start_date",
+            ),
+            (
+                {
+                    "kind": "target",
+                    "target_date": "20270115",
+                    "title": "alpha",
+                },
+                "events[0].target_date",
+            ),
+        ]
+        for event, field_path in cases:
+            with self.subTest(field_path=field_path):
+                path = self._write_json({"events": [event]})
+                with self.assertRaises(config_loader.ConfigError) as context:
+                    config_loader.load_events_from_json(path)
+                message = str(context.exception)
+                self.assertIn(field_path, message)
+                self.assertIn("invalid date", message)
+                self.assertIn("YYYY-MM-DD", message)
+
+
+class TestLoadEventsFromFile(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def _write(self, name, content):
+        path = os.path.join(self._tmp.name, name)
+        with open(path, "w", encoding="utf-8") as config_file:
+            config_file.write(content)
+        return path
+
+    def test_loads_json_by_extension(self):
+        path = self._write(
+            "events.JSON",
+            json.dumps(
+                {
+                    "events": [
+                        {
+                            "kind": "target",
+                            "target_date": "2027-01-15",
+                            "title": "alpha",
+                        }
+                    ]
+                }
+            ),
+        )
+
+        events = config_loader.load_events_from_file(path)
+
+        self.assertEqual(
+            events,
+            [domain.Event.target("alpha", "", date(2027, 1, 15))],
+        )
+
+    def test_loads_legacy_python_file_by_path(self):
+        path = self._write(
+            "legacy.py",
+            "start_dates = ['2026-06-10']\n"
+            "num_days_list = [8]\n"
+            "titles = ['alpha']\n"
+            "descriptions = ['Alpha desc']\n",
+        )
+
+        events = config_loader.load_events_from_file(path)
+
+        self.assertEqual(
+            events,
+            [
+                domain.Event.interval(
+                    "alpha", "Alpha desc", date(2026, 6, 10), 8
+                )
+            ],
+        )
+
+    def test_loads_python_file_with_target_events(self):
+        path = self._write(
+            "mixed.py",
+            "start_dates = ['2026-06-10']\n"
+            "num_days_list = [8]\n"
+            "titles = ['alpha']\n"
+            "descriptions = ['Alpha desc']\n"
+            "target_events = ["
+            "{'target_date': '2027-01-15', 'title': 'beta'}, "
+            "{'target_date': '2027-02-15', 'title': 'gamma', 'description': 'G'}"
+            "]\n",
+        )
+
+        events = config_loader.load_events_from_file(path)
+
+        self.assertEqual(len(events), 3)
+        self.assertEqual(events[0].kind, domain.EventKind.INTERVAL)
+        self.assertEqual(
+            events[1],
+            domain.Event.target("beta", "", date(2027, 1, 15)),
+        )
+        self.assertEqual(
+            events[2],
+            domain.Event.target("gamma", "G", date(2027, 2, 15)),
+        )
+
+    def test_python_file_invalid_date_raises_invalid_date_error(self):
+        path = self._write(
+            "bad_date.py",
+            "target_events = [{'target_date': '2027/01/15', 'title': 'a'}]\n",
+        )
+
+        with self.assertRaises(domain.InvalidDateError) as context:
+            config_loader.load_events_from_file(path)
+
+        self.assertEqual(context.exception.date_str, "2027/01/15")
+
+    def test_python_file_syntax_error_raises_config_error(self):
+        path = self._write("broken.py", "start_dates = [\n")
+
+        with self.assertRaises(config_loader.ConfigError) as context:
+            config_loader.load_events_from_file(path)
+
+        message = str(context.exception)
+        self.assertIn("Failed to load Python config", message)
+        self.assertIn(path, message)
+
+    def test_python_file_runtime_error_raises_config_error(self):
+        path = self._write("raises.py", "raise RuntimeError('boom')\n")
+
+        with self.assertRaises(config_loader.ConfigError) as context:
+            config_loader.load_events_from_file(path)
+
+        self.assertIn("boom", str(context.exception))
+
+    def test_missing_file_raises_config_error(self):
+        path = os.path.join(self._tmp.name, "missing.json")
+
+        with self.assertRaises(config_loader.ConfigError) as context:
+            config_loader.load_events_from_file(path)
+
+        message = str(context.exception)
+        self.assertIn("Config file not found", message)
+        self.assertIn(path, message)
+
+    def test_missing_python_file_direct_call_raises_config_error(self):
+        path = os.path.join(self._tmp.name, "missing.py")
+
+        with self.assertRaises(config_loader.ConfigError) as context:
+            config_loader.load_events_from_py(path)
+
+        self.assertIn("Config file not found", str(context.exception))
+
+    def test_unsupported_extension_raises_config_error(self):
+        path = self._write("events.txt", "{}")
+
+        with self.assertRaises(config_loader.ConfigError) as context:
+            config_loader.load_events_from_file(path)
+
+        message = str(context.exception)
+        self.assertIn("Unsupported config file extension", message)
+        self.assertIn(".json or .py", message)
 
 
 if __name__ == "__main__":
