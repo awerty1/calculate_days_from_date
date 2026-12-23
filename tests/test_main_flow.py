@@ -551,7 +551,7 @@ class TestMainFlowCharacterization(unittest.TestCase):
 
         expected_stdout = (
             warning_text() + "\n"
-            + f"{RED}Invalid input choice(X). Please enter M or F.{RESET_ALL}\n"
+            + f"{RED}Invalid input choice(X). Please enter M, F or Q.{RESET_ALL}\n"
             + f"{YELLOW}Exiting program...{RESET}\n"
         )
         self.assertEqual(stdout, expected_stdout)
@@ -900,7 +900,7 @@ class TestMainFlowCharacterization(unittest.TestCase):
         self.assertEqual(len(prompts), 2)
         expected_stdout = (
             warning_text() + "\n"
-            + f"{RED}Invalid input choice(BAD). Please enter M or F.{RESET_ALL}\n"
+            + f"{RED}Invalid input choice(BAD). Please enter M, F or Q.{RESET_ALL}\n"
             + f"{YELLOW}Exiting program...{RESET}\n"
         )
         self.assertEqual(stdout, expected_stdout)

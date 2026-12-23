@@ -54,7 +54,7 @@ class MessageFormatter:
 
     def invalid_input(self, input_choice):
         """Message about incorrect input"""
-        return f"{Fore.RED}Invalid input choice({input_choice}). Please enter M or F.{Style.RESET_ALL}"
+        return f"{Fore.RED}Invalid input choice({input_choice}). Please enter M, F or Q.{Style.RESET_ALL}"
 
     def config_error(self, error):
         """Message about invalid file-based configuration"""

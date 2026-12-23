@@ -44,7 +44,7 @@ class TestMessageFormatterStaticTexts(unittest.TestCase):
     def test_invalid_input(self):
         self.assertEqual(
             self.msg.invalid_input("X"),
-            f"{Fore.RED}Invalid input choice(X). Please enter M or F.{RESET_ALL}",
+            f"{Fore.RED}Invalid input choice(X). Please enter M, F or Q.{RESET_ALL}",
         )
 
     def test_config_error(self):
