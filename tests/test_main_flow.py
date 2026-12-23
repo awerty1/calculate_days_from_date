@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from colorama import Fore, Style
 
+import logging_config
 import main as main_module
 
 
@@ -200,8 +201,15 @@ class TestMainFlowCharacterization(unittest.TestCase):
         self._old_cwd = os.getcwd()
         self._tmp = tempfile.TemporaryDirectory()
         os.chdir(self._tmp.name)
+        self._log_dir = os.path.join(self._tmp.name, "logs")
+        self._log_dir_patch = patch(
+            "logging_config.default_log_dir", return_value=self._log_dir
+        )
+        self._log_dir_patch.start()
 
     def tearDown(self):
+        logging_config.close_logging()
+        self._log_dir_patch.stop()
         os.chdir(self._old_cwd)
         self._tmp.cleanup()
 
@@ -275,6 +283,15 @@ class TestMainFlowCharacterization(unittest.TestCase):
             "2026-06-15",
             "output_2026-06-15.txt",
         )
+
+    def _log_path(self, report_date=date(2026, 6, 15)):
+        return os.path.join(
+            self._log_dir, f"calc_days_{report_date.isoformat()}.log"
+        )
+
+    def _read_log(self, report_date=date(2026, 6, 15)):
+        with open(self._log_path(report_date), encoding="utf-8") as log_file:
+            return log_file.read()
 
     def test_manual_mode_console_and_file_report(self):
         # Four events cover SOON with 0 and 5 days left, LONG (>5),
@@ -905,6 +922,63 @@ class TestMainFlowCharacterization(unittest.TestCase):
         )
         self.assertEqual(stdout, expected_stdout)
         self.assertEqual(stdout.count("IMPORTANT: Manual input data"), 1)
+
+    def test_logging_records_successful_file_mode_run(self):
+        config_path = self._write_config(
+            start_dates=["2026-06-10"],
+            num_days_list=[8],
+            titles=["alpha"],
+            descriptions=["Alpha desc"],
+        )
+
+        self._run_main(["F"], config_path=config_path)
+
+        log_text = self._read_log()
+        self.assertIn("Application start: calculation date 2026-06-15", log_text)
+        self.assertIn("Mode selected: F", log_text)
+        self.assertIn(f"Config file: {config_path}", log_text)
+        self.assertIn("Events collected: 1", log_text)
+        self.assertIn("Report saved: ", log_text)
+        self.assertIn("output_2026-06-15.txt", log_text)
+        self.assertIn("Completed: report generated", log_text)
+
+    def test_logging_records_quit_at_mode_selection(self):
+        _, result = self._run_main_result(["Q"])
+
+        self.assertEqual(result, (0, False))
+        log_text = self._read_log()
+        self.assertIn("Mode selected: Q", log_text)
+        self.assertIn("Exit: user chose Q at mode selection", log_text)
+
+    def test_logging_records_quit_during_manual_input(self):
+        _, result = self._run_main_result(["M", "Q"])
+
+        self.assertEqual(result, (0, False))
+        log_text = self._read_log()
+        self.assertIn("Mode selected: M", log_text)
+        self.assertIn("Exit: user chose Q during input", log_text)
+
+    def test_logging_records_config_error(self):
+        missing_path = os.path.join(self._tmp.name, "missing.json")
+
+        _, result = self._run_main_result(["F"], config_path=missing_path)
+
+        self.assertEqual(result, (1, False))
+        log_text = self._read_log()
+        self.assertIn("Config error:", log_text)
+        self.assertIn("missing.json", log_text)
+
+    def test_logging_records_interrupted_input(self):
+        output = io.StringIO()
+        with patch("builtins.input", side_effect=KeyboardInterrupt):
+            with contextlib.redirect_stdout(output):
+                result = main_module.main(
+                    today=date(2026, 6, 15), history_dir=self._history_dir()
+                )
+
+        self.assertEqual(result, (1, False))
+        log_text = self._read_log()
+        self.assertIn("Input interrupted: KeyboardInterrupt", log_text)
 
 
 if __name__ == "__main__":
