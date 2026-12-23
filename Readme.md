@@ -152,7 +152,7 @@ Don't forget to pay, otherwise you'll become poorer
 ####################### Meter verification #######################
 Description: Time before meter verification
 Target date 2027-01-15
-More than 5 days left before the date
+Until the date 2027-01-15 left 26 days!!!
 Don't forget to pay, otherwise you'll become poorer
 ##################################################################
 

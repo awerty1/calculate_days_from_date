@@ -230,7 +230,7 @@ class MessageFormatter:
         return f"{hash_symbol_bot}{self.newline}"
 
     def days_remaining_soon(self, result_date, days_remaining):
-        """Message when 0-5 days remain"""
+        """Message with the exact number of days remaining before the date"""
         msg = (
             f"Until the date {Fore.RED}{result_date}{Fore.RESET} "
             f"left {Fore.RED}{days_remaining}{Fore.RESET} days!!!"
@@ -289,10 +289,13 @@ class MessageFormatter:
     def _status_messages(self, result):
         """Return (console_msg, file_msg) for a calculated event result."""
         result_date = result.target_date.isoformat()
-        if result.status == RemainingStatus.SOON:
-            return self.days_remaining_soon(result_date, result.days_until)
         if result.status == RemainingStatus.PASSED:
             return self.days_passed(result_date, result.days_until)
+        if (
+            result.status == RemainingStatus.SOON
+            or result.event.kind == EventKind.TARGET
+        ):
+            return self.days_remaining_soon(result_date, result.days_until)
         return self.days_remaining_long()
 
     def console_event_block(self, result):

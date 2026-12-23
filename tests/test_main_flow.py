@@ -592,8 +592,8 @@ class TestMainFlowCharacterization(unittest.TestCase):
                 "title": "long target",
                 "description": "",
                 "target": "2027-01-15",
-                "status_console": "More than 5 days left before the date",
-                "status_file": "More than 5 days left before the date",
+                "status_console": soon_console("2027-01-15", 214),
+                "status_file": soon_file("2027-01-15", 214),
             },
             {
                 "title": "passed target",
@@ -682,7 +682,7 @@ class TestMainFlowCharacterization(unittest.TestCase):
             "gamma",
             "",
             "2027-01-15",
-            "More than 5 days left before the date",
+            soon_console("2027-01-15", 214),
         )
 
         expected_report = expected_file_event(
@@ -704,7 +704,7 @@ class TestMainFlowCharacterization(unittest.TestCase):
             "gamma",
             "",
             "2027-01-15",
-            "More than 5 days left before the date",
+            soon_file("2027-01-15", 214),
         )
 
         self.assertEqual(stdout, expected_stdout)

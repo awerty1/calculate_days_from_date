@@ -593,7 +593,8 @@ class TestMessageFormatterBlocks(unittest.TestCase):
             "card expiration",
             f"{Fore.YELLOW}Description: NONE{RESET}",
             "2027-01-15",
-            "More than 5 days left before the date",
+            f"Until the date {Fore.RED}2027-01-15{RESET} left "
+            f"{Fore.RED}214{RESET} days!!!",
         )
         self.assertEqual(self.msg.console_event_block(result), expected)
 
@@ -614,7 +615,7 @@ class TestMessageFormatterBlocks(unittest.TestCase):
     def test_file_event_block_target_all_statuses(self):
         cases = [
             ("soon", date(2026, 6, 15), "Until the date 2026-06-15 left 0 days!!!"),
-            ("long", date(2027, 1, 15), "More than 5 days left before the date"),
+            ("long", date(2027, 1, 15), "Until the date 2027-01-15 left 214 days!!!"),
             ("passed", date(2026, 6, 10), "After the date 2026-06-10 has passed 5 days!!!"),
         ]
         for title, target_date, status_file in cases:
@@ -646,7 +647,7 @@ class TestMessageFormatterBlocks(unittest.TestCase):
             "target",
             "Target desc",
             "2027-01-15",
-            "More than 5 days left before the date",
+            "Until the date 2027-01-15 left 214 days!!!",
         )
         self.assertEqual(self.msg.file_report([interval, target]), expected)
 
