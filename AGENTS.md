@@ -10,6 +10,10 @@
 - `TARGET` (`kind: "target"`) — явная целевая дата (`target_date`) без даты старта и числа дней;
   показывает, сколько дней осталось до даты или прошло после неё.
 
+Если событий в отчёте больше одного, заголовок каждого блока в консоли и файле содержит номер
+`[N/M] title` (например `####################### [1/2] phone #######################`); номер
+жёлтый только в консоли, в файл ANSI-цвета не пишутся. Для одиночного события номер не выводится.
+
 Программа печатает отформатированный отчёт в консоль и сохраняет его в текстовый файл в
 `<base_dir>/YYYY-MM-DD/output_YYYY-MM-DD[_N].txt`. По умолчанию `<base_dir>` —
 `<app_dir>/Dates_from_history`, где `<app_dir>` — папка exe (для собранного бинарника) или
@@ -64,7 +68,9 @@ CLI-аргументы (`cli.py`): `--config PATH` (`.json` или legacy `.py`)
 - `domain.py` — нижний слой: не импортирует другие модули проекта, не печатает, не читает ввод/файлы,
   не использует `colorama`; валидирует инварианты `Event` в `__post_init__`.
 - `messages.py` — только тексты и форматирование; зависит от `domain` и `colorama`; не выполняет
-  расчётов и файлового I/O.
+  расчётов и файлового I/O. `console_event_block(result, index=None, total=None)` и
+  `file_event_block(result, index=None, total=None)` добавляют префикс `[index/total]` только при
+  `total > 1`; `file_report(results)` нумерует все блоки сам.
 - `config_loader.py` — чтение/валидация JSON и legacy `.py`, возвращает `list[domain.Event]`;
   зависит от `domain`; не печатает и не импортирует `colorama`/`date_calculation.py`.
 - `input_utils.py` — интерактивный ввод; использует `domain.parse_date` и `MessageFormatter`;
@@ -123,12 +129,12 @@ CLI-аргументы (`cli.py`): `--config PATH` (`.json` или legacy `.py`)
    и необязательный `target_events`. `ConfigError`/`InvalidDateError` печатаются через
    `MessageFormatter` и завершают сценарий без traceback.
 4. `render_and_save(events, today, msg, history_dir=None)`: `domain.calculate_events(events, today)` →
-   `msg.file_report(results)` (рендер до записи) → база отчётов `history_dir` или
+   `msg.file_report(results)` (рендер до записи; нумерует блоки `[N/M]`) → база отчётов `history_dir` или
    `cli.default_history_dir()` (`<app_dir>/Dates_from_history`) →
    `file_utils.create_output_filename(today, base_dir=...)` →
    `file_utils.write_report(name, content)` → запись в лог пути отчёта → печать
-   `msg.console_event_block(result)` для каждого результата. `main()` возвращает
-   `(exit_code, wait_for_enter)`: успешный отчёт — `(0, True)`,
+   `msg.console_event_block(result, index=index, total=len(results))` для каждого результата.
+   `main()` возвращает `(exit_code, wait_for_enter)`: успешный отчёт — `(0, True)`,
    выход по `Q` — `(0, False)`, ошибки `ConfigError`/`InvalidDateError`/`DateOverflowError`/`OSError`
    и `KeyboardInterrupt`/`EOFError` — сообщение через `MessageFormatter`, `(1, False)` и без traceback.
    `run_cli()` ждёт Enter только при `wait_for_enter`; `__main__` в `main.py` вызывает

@@ -203,6 +203,18 @@ class MessageFormatter:
         """Event Title"""
         return f"\n{hash_symbol_top} {title} {hash_symbol_top}"
 
+    def _event_label(self, title, index=None, total=None):
+        """Return the plain event header label with an optional [N/M] prefix."""
+        if index is None or total is None or total <= 1:
+            return title
+        return f"[{index}/{total}] {title}"
+
+    def _console_event_label(self, title, index=None, total=None):
+        """Return the console event header label with a yellow number prefix."""
+        if index is None or total is None or total <= 1:
+            return title
+        return f"{Fore.YELLOW}[{index}/{total}]{Fore.RESET} {title}"
+
     def event_details(self, num_day, start_date_str, result_date, days_passed):
         """Event details"""
         return (
@@ -302,11 +314,13 @@ class MessageFormatter:
             return self.days_remaining_soon(result_date, result.days_until)
         return self.days_remaining_long()
 
-    def console_event_block(self, result):
+    def console_event_block(self, result, index=None, total=None):
         """Render the complete console block for a calculated event."""
         event = result.event
         result_date = result.target_date.isoformat()
-        hash_symbols = self.create_hash_symbols(event.title)
+        plain_label = self._event_label(event.title, index, total)
+        display_label = self._console_event_label(event.title, index, total)
+        hash_symbols = self.create_hash_symbols(plain_label)
         status_console, _ = self._status_messages(result)
 
         if event.kind == EventKind.INTERVAL:
@@ -320,7 +334,7 @@ class MessageFormatter:
             details_console, _ = self.target_date_details(result_date)
 
         return "\n".join([
-            self.event_header(event.title, hash_symbols['console']['top']),
+            self.event_header(display_label, hash_symbols['console']['top']),
             self.event_description(event.description),
             details_console,
             status_console,
@@ -328,11 +342,12 @@ class MessageFormatter:
             self.event_footer(hash_symbols['console']['bottom']),
         ])
 
-    def file_event_block(self, result):
+    def file_event_block(self, result, index=None, total=None):
         """Render the report-file block for a calculated event."""
         event = result.event
         result_date = result.target_date.isoformat()
-        hash_symbols = self.create_hash_symbols(event.title)
+        label = self._event_label(event.title, index, total)
+        hash_symbols = self.create_hash_symbols(label)
         _, status_file = self._status_messages(result)
 
         if event.kind == EventKind.INTERVAL:
@@ -346,7 +361,7 @@ class MessageFormatter:
             _, details_file = self.target_date_details(result_date)
 
         return (
-            f"\n{hash_symbols['file']['top']} {event.title} {hash_symbols['file']['top']}\n"
+            f"\n{hash_symbols['file']['top']} {label} {hash_symbols['file']['top']}\n"
             f"Description: {event.description}\n"
             f"{details_file}"
             f"{status_file}\n"
@@ -356,4 +371,8 @@ class MessageFormatter:
 
     def file_report(self, results):
         """Render the complete report file content for all results."""
-        return "".join(self.file_event_block(result) for result in results)
+        total = len(results)
+        return "".join(
+            self.file_event_block(result, index=index, total=total)
+            for index, result in enumerate(results, start=1)
+        )

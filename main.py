@@ -43,8 +43,9 @@ def render_and_save(events, today, msg, history_dir=None):
     output_filename = file_utils.create_output_filename(today, base_dir=base_dir)
     file_utils.write_report(output_filename, content)
     logging_config.get_logger().info("Report saved: %s", output_filename)
-    for result in results:
-        print(msg.console_event_block(result))
+    total = len(results)
+    for index, result in enumerate(results, start=1):
+        print(msg.console_event_block(result, index=index, total=total))
 
 
 def main(today=None, config_path=None, history_dir=None):

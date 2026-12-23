@@ -117,6 +117,18 @@ def passed_file(target_date, days_passed):
     return f"After the date {target_date} has passed {days_passed} days!!!"
 
 
+def event_label(title, index=None, total=None):
+    if index is None or total is None or total <= 1:
+        return title
+    return f"[{index}/{total}] {title}"
+
+
+def console_event_label(title, index=None, total=None):
+    if index is None or total is None or total <= 1:
+        return title
+    return f"{YELLOW}[{index}/{total}]{RESET} {title}"
+
+
 def expected_console_event(
     title,
     description,
@@ -125,11 +137,14 @@ def expected_console_event(
     target_date,
     days_passed,
     status_console,
+    index=None,
+    total=None,
 ):
     top = console_hash_top()
-    bottom = console_hash_bottom(title)
+    bottom = console_hash_bottom(event_label(title, index, total))
+    label = console_event_label(title, index, total)
     return (
-        f"\n{top} {title} {top}\n"
+        f"\n{top} {label} {top}\n"
         f"{console_description(description)}\n"
         f"{console_details(num_day, start_date, target_date, days_passed)}\n"
         f"{status_console}\n"
@@ -146,11 +161,14 @@ def expected_file_event(
     target_date,
     days_passed,
     status_file,
+    index=None,
+    total=None,
 ):
     top = file_hash_top()
-    bottom = file_hash_bottom(title)
+    label = event_label(title, index, total)
+    bottom = file_hash_bottom(label)
     return (
-        f"\n{top} {title} {top}\n"
+        f"\n{top} {label} {top}\n"
         f"Description: {description}\n"
         f"You selected {num_day} days from the date {start_date}\n"
         f"Next payment date {target_date}, {days_passed} days have passed!\n"
@@ -165,11 +183,14 @@ def expected_console_target_event(
     description,
     target_date,
     status_console,
+    index=None,
+    total=None,
 ):
     top = console_hash_top()
-    bottom = console_hash_bottom(title)
+    bottom = console_hash_bottom(event_label(title, index, total))
+    label = console_event_label(title, index, total)
     return (
-        f"\n{top} {title} {top}\n"
+        f"\n{top} {label} {top}\n"
         f"{console_description(description)}\n"
         f"Target date {RED}{target_date}{RESET}\n"
         f"{status_console}\n"
@@ -183,11 +204,14 @@ def expected_file_target_event(
     description,
     target_date,
     status_file,
+    index=None,
+    total=None,
 ):
     top = file_hash_top()
-    bottom = file_hash_bottom(title)
+    label = event_label(title, index, total)
+    bottom = file_hash_bottom(label)
     return (
-        f"\n{top} {title} {top}\n"
+        f"\n{top} {label} {top}\n"
         f"Description: {description}\n"
         f"Target date {target_date}\n"
         f"{status_file}\n"
@@ -358,7 +382,8 @@ class TestMainFlowCharacterization(unittest.TestCase):
             + f"{YELLOW}Enter 'Q' at any time to quit.{RESET}\n"
         )
         expected_report = ""
-        for event in events:
+        total = len(events)
+        for index, event in enumerate(events, start=1):
             expected_stdout += expected_console_event(
                 event["title"],
                 event["description"],
@@ -367,6 +392,8 @@ class TestMainFlowCharacterization(unittest.TestCase):
                 event["target"],
                 event["passed"],
                 event["status_console"],
+                index=index,
+                total=total,
             )
             expected_report += expected_file_event(
                 event["title"],
@@ -376,6 +403,8 @@ class TestMainFlowCharacterization(unittest.TestCase):
                 event["target"],
                 event["passed"],
                 event["status_file"],
+                index=index,
+                total=total,
             )
 
         self.assertEqual(stdout, expected_stdout)
@@ -407,6 +436,8 @@ class TestMainFlowCharacterization(unittest.TestCase):
             "2026-06-18",
             5,
             soon_console("2026-06-18", 3),
+            index=1,
+            total=2,
         )
         expected_stdout += expected_console_event(
             "beta",
@@ -416,6 +447,8 @@ class TestMainFlowCharacterization(unittest.TestCase):
             "2026-06-06",
             14,
             passed_console("2026-06-06", 9),
+            index=2,
+            total=2,
         )
 
         expected_report = expected_file_event(
@@ -426,6 +459,8 @@ class TestMainFlowCharacterization(unittest.TestCase):
             "2026-06-18",
             5,
             soon_file("2026-06-18", 3),
+            index=1,
+            total=2,
         )
         expected_report += expected_file_event(
             "beta",
@@ -435,6 +470,8 @@ class TestMainFlowCharacterization(unittest.TestCase):
             "2026-06-06",
             14,
             passed_file("2026-06-06", 9),
+            index=2,
+            total=2,
         )
 
         self.assertEqual(stdout, expected_stdout)
@@ -638,18 +675,23 @@ class TestMainFlowCharacterization(unittest.TestCase):
             + f"{YELLOW}Enter 'Q' at any time to quit.{RESET}\n"
         )
         expected_report = ""
-        for event in events:
+        total = len(events)
+        for index, event in enumerate(events, start=1):
             expected_stdout += expected_console_target_event(
                 event["title"],
                 event["description"],
                 event["target"],
                 event["status_console"],
+                index=index,
+                total=total,
             )
             expected_report += expected_file_target_event(
                 event["title"],
                 event["description"],
                 event["target"],
                 event["status_file"],
+                index=index,
+                total=total,
             )
 
         self.assertEqual(stdout, expected_stdout)
@@ -688,18 +730,24 @@ class TestMainFlowCharacterization(unittest.TestCase):
             "2026-06-18",
             5,
             soon_console("2026-06-18", 3),
+            index=1,
+            total=3,
         )
         expected_stdout += expected_console_target_event(
             "beta",
             "Beta desc",
             "2026-06-20",
             soon_console("2026-06-20", 5),
+            index=2,
+            total=3,
         )
         expected_stdout += expected_console_target_event(
             "gamma",
             "",
             "2027-01-15",
             soon_console("2027-01-15", 214),
+            index=3,
+            total=3,
         )
 
         expected_report = expected_file_event(
@@ -710,18 +758,24 @@ class TestMainFlowCharacterization(unittest.TestCase):
             "2026-06-18",
             5,
             soon_file("2026-06-18", 3),
+            index=1,
+            total=3,
         )
         expected_report += expected_file_target_event(
             "beta",
             "Beta desc",
             "2026-06-20",
             soon_file("2026-06-20", 5),
+            index=2,
+            total=3,
         )
         expected_report += expected_file_target_event(
             "gamma",
             "",
             "2027-01-15",
             soon_file("2027-01-15", 214),
+            index=3,
+            total=3,
         )
 
         self.assertEqual(stdout, expected_stdout)
@@ -753,12 +807,16 @@ class TestMainFlowCharacterization(unittest.TestCase):
             "2026-06-18",
             5,
             soon_console("2026-06-18", 3),
+            index=1,
+            total=2,
         )
         expected_stdout += expected_console_target_event(
             "beta",
             "",
             "2026-06-20",
             soon_console("2026-06-20", 5),
+            index=2,
+            total=2,
         )
         expected_report = expected_file_event(
             "alpha",
@@ -768,12 +826,16 @@ class TestMainFlowCharacterization(unittest.TestCase):
             "2026-06-18",
             5,
             soon_file("2026-06-18", 3),
+            index=1,
+            total=2,
         )
         expected_report += expected_file_target_event(
             "beta",
             "",
             "2026-06-20",
             soon_file("2026-06-20", 5),
+            index=2,
+            total=2,
         )
 
         self.assertEqual(stdout, expected_stdout)
