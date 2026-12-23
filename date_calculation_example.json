@@ -1,0 +1,17 @@
+{
+  "events": [
+    {
+      "kind": "interval",
+      "start_date": "2026-11-12",
+      "num_days": 88,
+      "title": "phone",
+      "description": "Payment for my phone."
+    },
+    {
+      "kind": "target",
+      "target_date": "2027-01-15",
+      "title": "Meter verification",
+      "description": "Time before meter verification"
+    }
+  ]
+}

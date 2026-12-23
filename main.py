@@ -1,97 +1,104 @@
-from colorama import init, Fore, Style
+from colorama import init
 init(autoreset=True)
 
-import date_utils
+import sys
+from datetime import date
+
+import cli
+import config_loader
+import domain
 import file_utils
-import date_calculation
-import date_calculation_example
 from input_utils import input_manual
 from messages import MessageFormatter
 
 
-def main():
-    # Initialize the msg formatter
+def select_mode(msg):
+    """Ask for an input mode until M, F or Q is entered; returns it uppercase."""
+    print(msg.manual_input_warning())
+    while True:
+        choice = input(msg.mode_selection_prompt()).strip().upper()
+        if choice in ("M", "F", "Q"):
+            return choice
+        print(msg.invalid_input(choice))
+
+
+def collect_events(mode, config_path=None):
+    """Return events for the selected mode, or None if the user quits."""
+    if mode == "M":
+        return input_manual()
+    if mode == "F":
+        path = config_path if config_path is not None else cli.find_default_config()
+        return config_loader.load_events_from_file(path)
+    return None
+
+
+def render_and_save(events, today, msg, history_dir=None):
+    """Calculate results, write the report file and print console blocks."""
+    results = domain.calculate_events(events, today)
+    content = msg.file_report(results)
+    base_dir = cli.default_history_dir() if history_dir is None else history_dir
+    output_filename = file_utils.create_output_filename(today, base_dir=base_dir)
+    file_utils.write_report(output_filename, content)
+    for result in results:
+        print(msg.console_event_block(result))
+
+
+def main(today=None, config_path=None, history_dir=None):
+    """Run one CLI scenario.
+
+    Returns a tuple ``(exit_code, wait_for_enter)``: ``(0, True)`` after a
+    rendered report, ``(0, False)`` after a clean exit and ``(1, False)`` on
+    an error or interrupted input.
+    """
     msg = MessageFormatter()
+    if today is None:
+        today = date.today()
 
-    # Check if the user wants to input manually or from a file
-    input_choice = ""
-    while input_choice.upper() not in ["M", "F", "Q"]:
-        print(msg.manual_input_warning())
-        input_choice = input(msg.mode_selection_prompt())
+    try:
+        mode = select_mode(msg)
+        if mode == "Q":
+            print(msg.exiting())
+            return 0, False
 
-    # Check for quit
-    if input_choice.upper() == "Q":
-        print(f"{Fore.YELLOW}Exiting program...{Fore.RESET}")
-        return
+        if mode == "M":
+            print(msg.manual_mode_notice())
 
-    if input_choice.upper() == "M":
-        print(msg.manual_mode_notice())
-        start_dates, num_days_list, titles, descriptions = input_manual()
+        events = collect_events(mode, config_path=config_path)
+        if events is None:
+            print(msg.exiting())
+            return 0, False
 
-        # Check for quit
-        if start_dates is None:
-            print(f"{Fore.YELLOW}Exiting program...{Fore.RESET}")
-            return
+        render_and_save(events, today, msg, history_dir=history_dir)
+        return 0, True
+    except (KeyboardInterrupt, EOFError):
+        print(msg.input_interrupted())
+        return 1, False
+    except config_loader.ConfigError as error:
+        print(msg.config_error(error))
+        return 1, False
+    except domain.InvalidDateError as error:
+        print(msg.invalid_date_format(error.date_str))
+        return 1, False
+    except domain.DateOverflowError as error:
+        print(msg.date_overflow(error.start_date))
+        return 1, False
+    except OSError as error:
+        print(msg.file_error(error))
+        return 1, False
 
-    elif input_choice.upper() == "F":
-        # 4 github
-        start_dates = date_calculation_example.start_dates
-        num_days_list = date_calculation_example.num_days_list
-        titles = date_calculation_example.titles
-        descriptions = date_calculation_example.descriptions
 
-        # You can delete this code
-        # start_dates = date_calculation.start_dates
-        # num_days_list = date_calculation.num_days_list
-        # titles = date_calculation.titles
-        # descriptions = date_calculation.descriptions
-    else:
-        print(msg.invalid_input(input_choice))
-        return
-
-    # Create the output filename
-    output_filename = file_utils.create_output_filename()
-
-    # Open the file for writing
-    with open(output_filename, 'w', encoding='utf-8') as output_file:
-        result_dates = date_utils.add_days(start_dates, num_days_list)
-
-        if result_dates is not None:
-            for start_date_str, result_date, num_day, title, description in zip(
-                    start_dates, result_dates, num_days_list, titles, descriptions):
-
-                days_passed = date_utils.count_days(start_date_str)
-                days_remaining = num_day - days_passed
-                hash_symbols = msg.create_hash_symbols(title)
-
-                if days_passed is not None:
-                    print(msg.event_header(title, hash_symbols['console']['top']))
-                    print(msg.event_description(description))  # new output 4 description
-                    print(msg.event_details(num_day, start_date_str, result_date, days_passed))
-
-                    # Write to file
-                    output_file.write(f"\n{hash_symbols['file']['top']} {title} {hash_symbols['file']['top']}\n")
-                    output_file.write(f"Description: {description}\n")  # description to file
-                    output_file.write(msg.event_datails_file(num_day, start_date_str, result_date, days_passed))
-
-                    if days_remaining is not None and 0 <= days_remaining <= 5:
-                        console_msg, file_msg = msg.days_remaining_soon(result_date, days_remaining)
-                    elif days_remaining is not None and days_remaining < 0:
-                        console_msg, file_msg = msg.days_passed(result_date, days_remaining)
-                    elif days_remaining is None:
-                        console_msg, file_msg = msg.days_remaining_error(days_remaining)
-                    else:
-                        console_msg, file_msg = msg.days_remaining_long()
-
-                    print(console_msg)
-                    output_file.write(f"{file_msg}\n")
-
-                    print(msg.payment_reminder())
-                    print(msg.event_footer(hash_symbols['console']['bottom']))
-                    output_file.write(msg.payment_reminder("\n"))
-                    output_file.write(f"{hash_symbols['file']['bottom']}\n")
+def run_cli(today=None, config_path=None, history_dir=None):
+    """Run the CLI and pause for Enter only after a report is rendered."""
+    exit_code, wait_for_enter = main(
+        today=today, config_path=config_path, history_dir=history_dir
+    )
+    if wait_for_enter:
+        try:
+            input(MessageFormatter().exit_prompt())
+        except (KeyboardInterrupt, EOFError):
+            pass
+    return exit_code
 
 
 if __name__ == '__main__':
-    main()
-    input(f"Press {Fore.GREEN}\"Enter\"{Fore.RESET} for exit...")
+    sys.exit(cli.run())

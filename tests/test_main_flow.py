@@ -1,0 +1,911 @@
+import contextlib
+import io
+import os
+import tempfile
+import unittest
+from datetime import date
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from colorama import Fore, Style
+
+import main as main_module
+
+
+YELLOW = Fore.YELLOW
+RED = Fore.RED
+GREEN = Fore.GREEN
+BLUE = Fore.BLUE
+RESET = Fore.RESET
+RESET_ALL = Style.RESET_ALL
+STYLED_HASH = Style.BRIGHT + Fore.WHITE + "#"
+REMINDER = "Don't forget to pay, otherwise you'll become poorer"
+
+
+# Expected output is built explicitly here rather than by calling MessageFormatter.
+# These helpers are an independent characterization baseline for the refactoring:
+# if production formatting changes, the assertion fails instead of silently matching.
+def warning_text():
+    return (
+        f"{YELLOW}\n"
+        "====================================================================\n"
+        " IMPORTANT: Manual input data WILL NOT be saved to the source file!\n"
+        " Data will only be written to a separate report file.\n"
+        "====================================================================\n"
+        f"{RESET_ALL}"
+    )
+
+
+def notice_text():
+    return (
+        f"{YELLOW}\n"
+        "------------------------------------------------\n"
+        " Notice: Manual input mode selected.\n"
+        " Results will only be saved to the report file.\n"
+        " For permanent data storage, use file mode (F).\n"
+        "------------------------------------------------\n"
+        f"{RESET_ALL}"
+    )
+
+
+def console_hash_top():
+    return STYLED_HASH * 23 + RESET_ALL
+
+
+def console_hash_bottom(title):
+    return STYLED_HASH * 46 + "#" * (len(title) + 2) + RESET_ALL
+
+
+def file_hash_top():
+    return "#" * 23
+
+
+def file_hash_bottom(title):
+    return "#" * 46 + "#" * (len(title) + 2)
+
+
+def console_description(text):
+    if not text:
+        return f"{YELLOW}Description: NONE{RESET}"
+    sentences = []
+    current = []
+    for index, char in enumerate(text):
+        current.append(char)
+        if char == "." and (index == len(text) - 1 or text[index + 1] == " "):
+            sentences.append("".join(current).strip())
+            current = []
+    if current:
+        sentences.append("".join(current).strip())
+    if not sentences:
+        return f"{YELLOW}Description: NONE{RESET}"
+    result = f"{YELLOW}Description: {RESET}{sentences[0]}"
+    indent = " " * len("Description: ")
+    for sentence in sentences[1:]:
+        result += f"\n{indent}{sentence}"
+    return result
+
+
+def console_details(num_day, start_date, target_date, days_passed):
+    return (
+        f"You selected {RED}{num_day}{RESET} days from the date "
+        f"{GREEN}{start_date}{RESET}\n"
+        f"Next payment date {RED}{target_date}{RESET}, "
+        f"{RED}{days_passed}{RESET} days have passed!"
+    )
+
+
+def soon_console(target_date, days_left):
+    return (
+        f"Until the date {RED}{target_date}{RESET} left "
+        f"{RED}{days_left}{RESET} days!!!"
+    )
+
+
+def soon_file(target_date, days_left):
+    return f"Until the date {target_date} left {days_left} days!!!"
+
+
+def passed_console(target_date, days_passed):
+    return (
+        f"After the date {RED}{target_date}{RESET} has passed "
+        f"{RED}{days_passed}{RESET} days!!!"
+    )
+
+
+def passed_file(target_date, days_passed):
+    return f"After the date {target_date} has passed {days_passed} days!!!"
+
+
+def expected_console_event(
+    title,
+    description,
+    num_day,
+    start_date,
+    target_date,
+    days_passed,
+    status_console,
+):
+    top = console_hash_top()
+    bottom = console_hash_bottom(title)
+    return (
+        f"\n{top} {title} {top}\n"
+        f"{console_description(description)}\n"
+        f"{console_details(num_day, start_date, target_date, days_passed)}\n"
+        f"{status_console}\n"
+        f"{REMINDER}\n"
+        f"{bottom}\n\n"
+    )
+
+
+def expected_file_event(
+    title,
+    description,
+    num_day,
+    start_date,
+    target_date,
+    days_passed,
+    status_file,
+):
+    top = file_hash_top()
+    bottom = file_hash_bottom(title)
+    return (
+        f"\n{top} {title} {top}\n"
+        f"Description: {description}\n"
+        f"You selected {num_day} days from the date {start_date}\n"
+        f"Next payment date {target_date}, {days_passed} days have passed!\n"
+        f"{status_file}\n"
+        f"{REMINDER}\n"
+        f"{bottom}\n"
+    )
+
+
+def expected_console_target_event(
+    title,
+    description,
+    target_date,
+    status_console,
+):
+    top = console_hash_top()
+    bottom = console_hash_bottom(title)
+    return (
+        f"\n{top} {title} {top}\n"
+        f"{console_description(description)}\n"
+        f"Target date {RED}{target_date}{RESET}\n"
+        f"{status_console}\n"
+        f"{REMINDER}\n"
+        f"{bottom}\n\n"
+    )
+
+
+def expected_file_target_event(
+    title,
+    description,
+    target_date,
+    status_file,
+):
+    top = file_hash_top()
+    bottom = file_hash_bottom(title)
+    return (
+        f"\n{top} {title} {top}\n"
+        f"Description: {description}\n"
+        f"Target date {target_date}\n"
+        f"{status_file}\n"
+        f"{REMINDER}\n"
+        f"{bottom}\n"
+    )
+
+
+class TestMainFlowCharacterization(unittest.TestCase):
+    def setUp(self):
+        self._old_cwd = os.getcwd()
+        self._tmp = tempfile.TemporaryDirectory()
+        os.chdir(self._tmp.name)
+
+    def tearDown(self):
+        os.chdir(self._old_cwd)
+        self._tmp.cleanup()
+
+    def _write_config(self, **values):
+        path = os.path.join(self._tmp.name, "test_config.py")
+        content = "".join(f"{name} = {value!r}\n" for name, value in values.items())
+        with open(path, "w", encoding="utf-8") as config_file:
+            config_file.write(content)
+        return path
+
+    def _run_main(self, inputs, today=date(2026, 6, 15), config_path=None):
+        stdout, _ = self._run_main_result(
+            inputs, today=today, config_path=config_path
+        )
+        return stdout
+
+    def _history_dir(self):
+        return os.path.join(self._tmp.name, "Dates_from_history")
+
+    def _run_main_result(
+        self, inputs, today=date(2026, 6, 15), config_path=None
+    ):
+        # main() is called directly, so the final "Press Enter" input from
+        # the __main__ block must not run. Any extra input() call fails the test.
+        # Passing today keeps dates deterministic without touching date.today().
+        iterator = iter(inputs)
+
+        def fake_input(prompt=""):
+            try:
+                return next(iterator)
+            except StopIteration:
+                raise AssertionError(f"Unexpected input() call with prompt: {prompt!r}")
+
+        output = io.StringIO()
+        with patch("builtins.input", side_effect=fake_input):
+            with contextlib.redirect_stdout(output):
+                result = main_module.main(
+                    today=today,
+                    config_path=config_path,
+                    history_dir=self._history_dir(),
+                )
+        return output.getvalue(), result
+
+    def _run_cli_result(
+        self, inputs, today=date(2026, 6, 15), config_path=None
+    ):
+        iterator = iter(inputs)
+        prompts = []
+
+        def fake_input(prompt=""):
+            prompts.append(prompt)
+            try:
+                return next(iterator)
+            except StopIteration:
+                raise AssertionError(f"Unexpected input() call with prompt: {prompt!r}")
+
+        output = io.StringIO()
+        with patch("builtins.input", side_effect=fake_input):
+            with contextlib.redirect_stdout(output):
+                exit_code = main_module.run_cli(
+                    today=today,
+                    config_path=config_path,
+                    history_dir=self._history_dir(),
+                )
+        return output.getvalue(), exit_code, prompts
+
+    def _report_path(self):
+        return os.path.join(
+            os.getcwd(),
+            "Dates_from_history",
+            "2026-06-15",
+            "output_2026-06-15.txt",
+        )
+
+    def test_manual_mode_console_and_file_report(self):
+        # Four events cover SOON with 0 and 5 days left, LONG (>5),
+        # PASSED (<0), and a multi-sentence description.
+        events = [
+            {
+                "title": "today payment",
+                "description": "First sentence. Second sentence.",
+                "start": "2026-06-10",
+                "num": 5,
+                "target": "2026-06-15",
+                "passed": 5,
+                "status_console": soon_console("2026-06-15", 0),
+                "status_file": soon_file("2026-06-15", 0),
+            },
+            {
+                "title": "soon payment",
+                "description": "Soon desc",
+                "start": "2026-06-05",
+                "num": 15,
+                "target": "2026-06-20",
+                "passed": 10,
+                "status_console": soon_console("2026-06-20", 5),
+                "status_file": soon_file("2026-06-20", 5),
+            },
+            {
+                "title": "long payment",
+                "description": "Long desc",
+                "start": "2026-05-01",
+                "num": 100,
+                "target": "2026-08-09",
+                "passed": 45,
+                "status_console": "More than 5 days left before the date",
+                "status_file": "More than 5 days left before the date",
+            },
+            {
+                "title": "passed payment",
+                "description": "Passed desc",
+                "start": "2026-06-01",
+                "num": 5,
+                "target": "2026-06-06",
+                "passed": 14,
+                "status_console": passed_console("2026-06-06", 9),
+                "status_file": passed_file("2026-06-06", 9),
+            },
+        ]
+
+        inputs = [
+            "M",
+            "I",
+            ", ".join(event["start"] for event in events),
+            ", ".join(str(event["num"]) for event in events),
+            ", ".join(event["title"] for event in events),
+            ", ".join(event["description"] for event in events),
+        ]
+
+        stdout = self._run_main(inputs)
+
+        expected_stdout = (
+            warning_text()
+            + "\n"
+            + notice_text()
+            + "\n"
+            + f"{YELLOW}Enter 'Q' at any time to quit.{RESET}\n"
+        )
+        expected_report = ""
+        for event in events:
+            expected_stdout += expected_console_event(
+                event["title"],
+                event["description"],
+                event["num"],
+                event["start"],
+                event["target"],
+                event["passed"],
+                event["status_console"],
+            )
+            expected_report += expected_file_event(
+                event["title"],
+                event["description"],
+                event["num"],
+                event["start"],
+                event["target"],
+                event["passed"],
+                event["status_file"],
+            )
+
+        self.assertEqual(stdout, expected_stdout)
+        report_path = self._report_path()
+        self.assertTrue(os.path.isfile(report_path))
+        with open(report_path, encoding="utf-8") as report_file:
+            self.assertEqual(report_file.read(), expected_report)
+
+    def test_file_mode_console_and_file_report(self):
+        # Use a temporary legacy config file so tests never touch the user's
+        # gitignored personal data file.
+        config_path = self._write_config(
+            start_dates=["2026-06-10", "2026-06-01"],
+            num_days_list=[8, 5],
+            titles=["alpha", "beta"],
+            descriptions=["Alpha desc", "Beta desc"],
+        )
+
+        stdout = self._run_main(
+            ["F"], today=date(2026, 6, 15), config_path=config_path
+        )
+
+        expected_stdout = warning_text() + "\n"
+        expected_stdout += expected_console_event(
+            "alpha",
+            "Alpha desc",
+            8,
+            "2026-06-10",
+            "2026-06-18",
+            5,
+            soon_console("2026-06-18", 3),
+        )
+        expected_stdout += expected_console_event(
+            "beta",
+            "Beta desc",
+            5,
+            "2026-06-01",
+            "2026-06-06",
+            14,
+            passed_console("2026-06-06", 9),
+        )
+
+        expected_report = expected_file_event(
+            "alpha",
+            "Alpha desc",
+            8,
+            "2026-06-10",
+            "2026-06-18",
+            5,
+            soon_file("2026-06-18", 3),
+        )
+        expected_report += expected_file_event(
+            "beta",
+            "Beta desc",
+            5,
+            "2026-06-01",
+            "2026-06-06",
+            14,
+            passed_file("2026-06-06", 9),
+        )
+
+        self.assertEqual(stdout, expected_stdout)
+        report_path = self._report_path()
+        self.assertTrue(os.path.isfile(report_path))
+        with open(report_path, encoding="utf-8") as report_file:
+            self.assertEqual(report_file.read(), expected_report)
+
+    def test_invalid_date_prints_message_without_traceback(self):
+        # A bad date must be reported through MessageFormatter and end the run,
+        # like the previous implementation returned None after printing an error.
+        config_path = self._write_config(
+            start_dates=["2026/06/10"],
+            num_days_list=[8],
+            titles=["alpha"],
+            descriptions=["Alpha desc"],
+        )
+        stdout, result = self._run_main_result(["F"], config_path=config_path)
+
+        expected_stdout = warning_text() + "\n"
+        expected_stdout += (
+            f"{RED}Invalid date format: {BLUE}2026/06/10{RED}.{RESET} "
+            f"{RED}Please provide a date in the format "
+            f"'{BLUE}YYYY-MM-DD{RED}'{RESET}\n"
+        )
+
+        self.assertEqual(stdout, expected_stdout)
+        self.assertEqual(result, (1, False))
+        # Validation fails before a report filename/file is created.
+        self.assertFalse(os.path.exists(self._report_path()))
+
+    def test_date_overflow_prints_message_without_traceback(self):
+        config_path = self._write_config(
+            start_dates=["9999-12-31"],
+            num_days_list=[1],
+            titles=["alpha"],
+            descriptions=["Alpha desc"],
+        )
+        stdout, result = self._run_main_result(["F"], config_path=config_path)
+
+        expected_stdout = warning_text() + "\n"
+        expected_stdout += (
+            f"{RED}The result exceeds the maximum or minimum date value "
+            f"that can be represented {BLUE}9999-12-31{RESET}\n"
+        )
+
+        self.assertEqual(stdout, expected_stdout)
+        self.assertEqual(result, (1, False))
+        # Overflow is detected during calculation, before the report is written.
+        self.assertFalse(os.path.exists(self._report_path()))
+
+    def test_config_error_prints_message_without_traceback(self):
+        config_path = self._write_config(
+            start_dates=["2026-06-10"],
+            num_days_list=[8],
+            titles=["alpha"],
+        )
+        stdout, result = self._run_main_result(["F"], config_path=config_path)
+
+        expected_stdout = warning_text() + "\n"
+        expected_stdout += (
+            f"{RED}Config error: Missing required config attributes: "
+            f"descriptions{RESET}\n"
+        )
+        self.assertEqual(stdout, expected_stdout)
+        self.assertEqual(result, (1, False))
+        self.assertFalse(os.path.exists(self._report_path()))
+
+    def test_config_length_mismatch_prints_message(self):
+        config_path = self._write_config(
+            start_dates=["2026-06-10", "2026-06-01"],
+            num_days_list=[8],
+            titles=["alpha"],
+            descriptions=["Alpha desc"],
+        )
+        stdout, result = self._run_main_result(["F"], config_path=config_path)
+
+        expected_stdout = warning_text() + "\n"
+        expected_stdout += (
+            f"{RED}Config error: Config lists must have equal length: "
+            f"start_dates=2, num_days_list=1, titles=1, descriptions=1"
+            f"{RESET}\n"
+        )
+        self.assertEqual(stdout, expected_stdout)
+        self.assertEqual(result, (1, False))
+        self.assertFalse(os.path.exists(self._report_path()))
+
+    def test_file_write_error_prints_message_and_returns_error_code(self):
+        config_path = self._write_config(
+            start_dates=["2026-06-10"],
+            num_days_list=[8],
+            titles=["alpha"],
+            descriptions=["Alpha desc"],
+        )
+        with patch.object(
+            main_module.file_utils,
+            "write_report",
+            side_effect=OSError("disk full"),
+        ):
+            stdout, result = self._run_main_result(
+                ["F"], config_path=config_path
+            )
+
+        expected_stdout = warning_text() + "\n"
+        expected_stdout += f"{RED}File error: disk full{RESET}\n"
+        self.assertEqual(stdout, expected_stdout)
+        self.assertEqual(result, (1, False))
+        self.assertFalse(os.path.exists(self._report_path()))
+
+    def test_missing_explicit_config_prints_config_error(self):
+        missing_path = os.path.join(self._tmp.name, "missing.json")
+        stdout, result = self._run_main_result(
+            ["F"], config_path=missing_path
+        )
+
+        self.assertIn("Config error: Config file not found:", stdout)
+        self.assertEqual(result, (1, False))
+        self.assertFalse(os.path.exists(self._report_path()))
+
+    def test_quit_at_mode_selection(self):
+        stdout = self._run_main(["Q"])
+
+        expected_stdout = (
+            warning_text() + "\n" + f"{YELLOW}Exiting program...{RESET}\n"
+        )
+        self.assertEqual(stdout, expected_stdout)
+        self.assertFalse(os.path.exists(self._report_path()))
+
+    def test_invalid_mode_reprompts_with_warning(self):
+        stdout, result = self._run_main_result(["X", "Q"])
+
+        expected_stdout = (
+            warning_text() + "\n"
+            + f"{RED}Invalid input choice(X). Please enter M or F.{RESET_ALL}\n"
+            + f"{YELLOW}Exiting program...{RESET}\n"
+        )
+        self.assertEqual(stdout, expected_stdout)
+        self.assertEqual(result, (0, False))
+        self.assertFalse(os.path.exists(self._report_path()))
+
+    def test_mode_input_is_stripped_and_case_insensitive(self):
+        stdout, result = self._run_main_result([" q "])
+
+        expected_stdout = (
+            warning_text() + "\n" + f"{YELLOW}Exiting program...{RESET}\n"
+        )
+        self.assertEqual(stdout, expected_stdout)
+        self.assertEqual(result, (0, False))
+
+    def test_invalid_mode_shows_normalized_choice(self):
+        stdout, _ = self._run_main_result([" x ", "Q"])
+
+        self.assertIn("Invalid input choice(X).", stdout)
+
+    def test_manual_target_mode_console_and_file_report(self):
+        events = [
+            {
+                "title": "today target",
+                "description": "First sentence. Second sentence.",
+                "target": "2026-06-15",
+                "status_console": soon_console("2026-06-15", 0),
+                "status_file": soon_file("2026-06-15", 0),
+            },
+            {
+                "title": "soon target",
+                "description": "Soon target desc",
+                "target": "2026-06-20",
+                "status_console": soon_console("2026-06-20", 5),
+                "status_file": soon_file("2026-06-20", 5),
+            },
+            {
+                "title": "long target",
+                "description": "",
+                "target": "2027-01-15",
+                "status_console": "More than 5 days left before the date",
+                "status_file": "More than 5 days left before the date",
+            },
+            {
+                "title": "passed target",
+                "description": "Passed target desc",
+                "target": "2026-06-10",
+                "status_console": passed_console("2026-06-10", 5),
+                "status_file": passed_file("2026-06-10", 5),
+            },
+        ]
+        inputs = [
+            "M",
+            "T",
+            ", ".join(event["target"] for event in events),
+            ", ".join(event["title"] for event in events),
+            ", ".join(event["description"] for event in events),
+        ]
+
+        stdout = self._run_main(inputs)
+
+        expected_stdout = (
+            warning_text()
+            + "\n"
+            + notice_text()
+            + "\n"
+            + f"{YELLOW}Enter 'Q' at any time to quit.{RESET}\n"
+        )
+        expected_report = ""
+        for event in events:
+            expected_stdout += expected_console_target_event(
+                event["title"],
+                event["description"],
+                event["target"],
+                event["status_console"],
+            )
+            expected_report += expected_file_target_event(
+                event["title"],
+                event["description"],
+                event["target"],
+                event["status_file"],
+            )
+
+        self.assertEqual(stdout, expected_stdout)
+        report_path = self._report_path()
+        self.assertTrue(os.path.isfile(report_path))
+        with open(report_path, encoding="utf-8") as report_file:
+            self.assertEqual(report_file.read(), expected_report)
+
+    def test_file_mode_mixed_interval_and_target_events(self):
+        config_path = self._write_config(
+            start_dates=["2026-06-10"],
+            num_days_list=[8],
+            titles=["alpha"],
+            descriptions=["Alpha desc"],
+            target_events=[
+                {
+                    "target_date": "2026-06-20",
+                    "title": "beta",
+                    "description": "Beta desc",
+                },
+                {
+                    "target_date": "2027-01-15",
+                    "title": "gamma",
+                },
+            ],
+        )
+
+        stdout = self._run_main(["F"], config_path=config_path)
+
+        expected_stdout = warning_text() + "\n"
+        expected_stdout += expected_console_event(
+            "alpha",
+            "Alpha desc",
+            8,
+            "2026-06-10",
+            "2026-06-18",
+            5,
+            soon_console("2026-06-18", 3),
+        )
+        expected_stdout += expected_console_target_event(
+            "beta",
+            "Beta desc",
+            "2026-06-20",
+            soon_console("2026-06-20", 5),
+        )
+        expected_stdout += expected_console_target_event(
+            "gamma",
+            "",
+            "2027-01-15",
+            "More than 5 days left before the date",
+        )
+
+        expected_report = expected_file_event(
+            "alpha",
+            "Alpha desc",
+            8,
+            "2026-06-10",
+            "2026-06-18",
+            5,
+            soon_file("2026-06-18", 3),
+        )
+        expected_report += expected_file_target_event(
+            "beta",
+            "Beta desc",
+            "2026-06-20",
+            soon_file("2026-06-20", 5),
+        )
+        expected_report += expected_file_target_event(
+            "gamma",
+            "",
+            "2027-01-15",
+            "More than 5 days left before the date",
+        )
+
+        self.assertEqual(stdout, expected_stdout)
+        report_path = self._report_path()
+        self.assertTrue(os.path.isfile(report_path))
+        with open(report_path, encoding="utf-8") as report_file:
+            self.assertEqual(report_file.read(), expected_report)
+
+    def test_file_mode_json_config_console_and_file_report(self):
+        config_path = os.path.join(self._tmp.name, "events.json")
+        with open(config_path, "w", encoding="utf-8") as config_file:
+            config_file.write(
+                '{"events": ['
+                '{"kind": "interval", "start_date": "2026-06-10", '
+                '"num_days": 8, "title": "alpha", "description": "Alpha desc"}, '
+                '{"kind": "target", "target_date": "2026-06-20", '
+                '"title": "beta"}'
+                "]}"
+            )
+
+        stdout = self._run_main(["F"], config_path=config_path)
+
+        expected_stdout = warning_text() + "\n"
+        expected_stdout += expected_console_event(
+            "alpha",
+            "Alpha desc",
+            8,
+            "2026-06-10",
+            "2026-06-18",
+            5,
+            soon_console("2026-06-18", 3),
+        )
+        expected_stdout += expected_console_target_event(
+            "beta",
+            "",
+            "2026-06-20",
+            soon_console("2026-06-20", 5),
+        )
+        expected_report = expected_file_event(
+            "alpha",
+            "Alpha desc",
+            8,
+            "2026-06-10",
+            "2026-06-18",
+            5,
+            soon_file("2026-06-18", 3),
+        )
+        expected_report += expected_file_target_event(
+            "beta",
+            "",
+            "2026-06-20",
+            soon_file("2026-06-20", 5),
+        )
+
+        self.assertEqual(stdout, expected_stdout)
+        report_path = self._report_path()
+        self.assertTrue(os.path.isfile(report_path))
+        with open(report_path, encoding="utf-8") as report_file:
+            self.assertEqual(report_file.read(), expected_report)
+
+    def test_default_config_and_history_dir_use_app_dir(self):
+        config_path = self._write_config(
+            start_dates=["2026-06-10"],
+            num_days_list=[8],
+            titles=["alpha"],
+            descriptions=["Alpha desc"],
+        )
+        # _write_config uses test_config.py; expose it under the default name.
+        default_config = os.path.join(self._tmp.name, "date_calculation.py")
+        os.replace(config_path, default_config)
+
+        output = io.StringIO()
+        with patch.object(
+            main_module.cli, "default_app_dir", return_value=self._path(self._tmp.name)
+        ), patch("builtins.input", side_effect=["F"]):
+            with contextlib.redirect_stdout(output):
+                result = main_module.main(today=date(2026, 6, 15))
+
+        self.assertEqual(result, (0, True))
+        self.assertTrue(os.path.isfile(self._report_path()))
+
+    @staticmethod
+    def _path(value):
+        from pathlib import Path
+
+        return Path(value)
+
+    def test_manual_mode_invalid_event_kind_reprompts(self):
+        stdout = self._run_main(["M", "X", "Q"])
+
+        expected_stdout = (
+            warning_text() + "\n"
+            + notice_text() + "\n"
+            + f"{YELLOW}Enter 'Q' at any time to quit.{RESET}\n"
+            + f"{RED}Invalid choice: {BLUE}X{RESET}"
+            + f"{RED}. Please enter I, T or Q.{RESET}\n"
+            + f"{YELLOW}Exiting program...{RESET}\n"
+        )
+        self.assertEqual(stdout, expected_stdout)
+        self.assertFalse(os.path.exists(self._report_path()))
+
+    def test_manual_mode_quit_at_first_prompt(self):
+        stdout = self._run_main(["M", "Q"])
+
+        expected_stdout = (
+            warning_text() + "\n"
+            + notice_text() + "\n"
+            + f"{YELLOW}Enter 'Q' at any time to quit.{RESET}\n"
+            + f"{YELLOW}Exiting program...{RESET}\n"
+        )
+        self.assertEqual(stdout, expected_stdout)
+        self.assertFalse(os.path.exists(self._report_path()))
+
+    def test_keyboard_interrupt_prints_message_without_traceback(self):
+        output = io.StringIO()
+        with patch("builtins.input", side_effect=KeyboardInterrupt):
+            with contextlib.redirect_stdout(output):
+                result = main_module.main(today=date(2026, 6, 15))
+
+        expected_stdout = (
+            warning_text() + "\n"
+            + f"{YELLOW}Input interrupted. Exiting program...{RESET}\n"
+        )
+        self.assertEqual(output.getvalue(), expected_stdout)
+        self.assertEqual(result, (1, False))
+
+    def test_eof_error_during_manual_input_prints_message(self):
+        output = io.StringIO()
+        with patch("builtins.input", side_effect=["M", "I", EOFError("eof")]):
+            with contextlib.redirect_stdout(output):
+                result = main_module.main(today=date(2026, 6, 15))
+
+        expected_stdout = (
+            warning_text() + "\n"
+            + notice_text() + "\n"
+            + f"{YELLOW}Enter 'Q' at any time to quit.{RESET}\n"
+            + f"{YELLOW}Input interrupted. Exiting program...{RESET}\n"
+        )
+        self.assertEqual(output.getvalue(), expected_stdout)
+        self.assertEqual(result, (1, False))
+        self.assertFalse(os.path.exists(self._report_path()))
+
+    def test_run_cli_does_not_wait_for_enter_after_q(self):
+        stdout, exit_code, prompts = self._run_cli_result(["Q"])
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(len(prompts), 1)
+        self.assertEqual(
+            stdout,
+            warning_text() + "\n" + f"{YELLOW}Exiting program...{RESET}\n",
+        )
+
+    def test_run_cli_waits_for_enter_after_successful_report(self):
+        config_path = self._write_config(
+            start_dates=["2026-06-10"],
+            num_days_list=[8],
+            titles=["alpha"],
+            descriptions=["Alpha desc"],
+        )
+
+        stdout, exit_code, prompts = self._run_cli_result(
+            ["F", ""], config_path=config_path
+        )
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(len(prompts), 2)
+        self.assertEqual(
+            prompts[1], main_module.MessageFormatter().exit_prompt()
+        )
+        self.assertIn("alpha", stdout)
+        self.assertTrue(os.path.isfile(self._report_path()))
+
+    def test_run_cli_does_not_wait_for_enter_after_config_error(self):
+        config_path = self._write_config(
+            start_dates=["2026-06-10"],
+            num_days_list=[8],
+            titles=["alpha"],
+        )
+
+        stdout, exit_code, prompts = self._run_cli_result(
+            ["F"], config_path=config_path
+        )
+
+        self.assertEqual(exit_code, 1)
+        self.assertEqual(len(prompts), 1)
+        self.assertIn("Config error:", stdout)
+        self.assertFalse(os.path.exists(self._report_path()))
+
+    def test_run_cli_invalid_mode_warns_once_then_exits(self):
+        stdout, exit_code, prompts = self._run_cli_result(["bad", " q "])
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(len(prompts), 2)
+        expected_stdout = (
+            warning_text() + "\n"
+            + f"{RED}Invalid input choice(BAD). Please enter M or F.{RESET_ALL}\n"
+            + f"{YELLOW}Exiting program...{RESET}\n"
+        )
+        self.assertEqual(stdout, expected_stdout)
+        self.assertEqual(stdout.count("IMPORTANT: Manual input data"), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,180 @@
+# AGENTS.md
+
+## Обзор проекта
+
+`calculate_days_from_date` — консольная утилита на Python для расчёта дат платежей и количества
+дней до/после даты. Поддерживаются два вида событий:
+- `INTERVAL` (`kind: "interval"`) — `start_date + num_days`; показывает дату платежа, сколько
+  дней прошло с даты старта и сколько дней осталось до/прошло после даты платежа; `num_days`
+  может быть отрицательным;
+- `TARGET` (`kind: "target"`) — явная целевая дата (`target_date`) без даты старта и числа дней;
+  показывает, сколько дней осталось до даты или прошло после неё.
+
+Программа печатает отформатированный отчёт в консоль и сохраняет его в текстовый файл в
+`<base_dir>/YYYY-MM-DD/output_YYYY-MM-DD[_N].txt`. По умолчанию `<base_dir>` —
+`<app_dir>/Dates_from_history`, где `<app_dir>` — папка exe (для собранного бинарника) или
+корень проекта; `--history-dir PATH` заменяет `Dates_from_history` (отчёты пишутся в
+`<history-dir>/YYYY-MM-DD/...`).
+
+CLI-аргументы (`cli.py`): `--config PATH` (`.json` или legacy `.py`), `--history-dir PATH`,
+`--help`.
+
+Режимы ввода (выбор в главном меню):
+- `M` — ручной ввод (данные не сохраняются в исходники/конфиг, только в отчёт); после выбора
+  режима спрашивается тип события: `I` (интервал) или `T` (целевая дата);
+- `F` — чтение событий из JSON (`date_calculation.json` или путь из `--config`) либо legacy
+  Python-конфига (`date_calculation.py`); примеры — `date_calculation_example.json` и
+  `date_calculation_example.py`;
+- `Q` — выход.
+
+## Стек и зависимости
+
+- Python 3.13 (виртуальное окружение `.venv/`).
+- Runtime: `colorama==0.4.6` (цветной вывод, `init(autoreset=True)` в `main.py`).
+- Сборка: `pyinstaller==6.15.0` (+ `altgraph`, `packaging`, `pefile`, `pyinstaller-hooks-contrib`, `pywin32-ctypes`, `setuptools`).
+- Тесты: стандартный `unittest` + `unittest.mock` (pytest не используется).
+- `requirements.txt` сохранён в кодировке UTF-16 LE (с BOM) и CRLF — учитывайте это при редактировании/чтении.
+
+## Структура
+
+| Файл | Назначение |
+| --- | --- |
+| `main.py` | Тонкий CLI: `select_mode`, `collect_events`, `render_and_save`, `main(today=None, config_path=None, history_dir=None)` → `(exit_code, wait_for_enter)`, `run_cli(...)`. Без расчётов, цветов и длинных шаблонов. |
+| `cli.py` | `argparse` (`--config`, `--history-dir`), `default_app_dir`/`default_history_dir` (`sys.frozen` → папка exe, иначе корень проекта; история по умолчанию — `<app_dir>/Dates_from_history`), `find_default_config` (JSON → legacy `.py` → `ConfigError`), `parse_args`, `run` (лениво импортирует `main`, чтобы избежать цикла). |
+| `domain.py` | Чистое ядро: `Event` (`EventKind.INTERVAL`/`TARGET`, фабрики `Event.interval`/`Event.target`), `EventResult`, `RemainingStatus`, исключения, `parse_date`, `add_days`, `days_since`, `days_until`, `classify_remaining`, `calculate_event(s)`. Без I/O и цветов. |
+| `config_loader.py` | `load_events_from_module(module)`, `load_events_from_json(path)`, `load_events_from_py(path)`, `load_events_from_file(path)` (выбор `.json`/legacy `.py` по расширению) и `ConfigError`: JSON-схема `events` (`kind` interval/target), legacy-списки и `target_events`, проверка атрибутов/ключей/типов/длин, сборка `domain.Event`. Без печати, `colorama` и жёсткого импорта `date_calculation.py`. |
+| `input_utils.py` | Ручной ввод (циклы без рекурсии): `input_start_date`, `input_target_dates`, `input_num_days`, `input_titles`, `input_descriptions`, `input_manual` (выбор `I`/`T`/`Q`) → `list[domain.Event] | None`. Без `colorama`. |
+| `messages.py` | Класс `MessageFormatter`: все тексты/форматирование (цвета, разделители, `#`-заголовки), блоки события `console_event_block`, `file_event_block`, `file_report`. |
+| `file_utils.py` | `create_output_filename(today, base_dir='Dates_from_history')` — создаёт каталог и возвращает свободный путь `output_<date>[_N].txt`; `write_report(filename, content)` — атомарная запись UTF-8 через временный файл. |
+| `date_calculation.py` | Рабочие (личные) legacy-данные пользователя; в `.gitignore`, не вшивается в exe. |
+| `date_calculation.json` | Рабочие (личные) JSON-данные пользователя; в `.gitignore`, не вшивается в exe. |
+| `date_calculation_example.json` | Пример JSON-конфига (interval + target) для режима `F`; в репозитории и в `datas` spec. |
+| `date_calculation_example.py` | Legacy Python-пример для режима `F`; хранится в репозитории. |
+| `tests/` | Юнит- и характеризационные тесты (`unittest`): домен, сообщения, ввод, файлы, конфиги, CLI, сквозной `main()`. |
+| `CalcDays.spec` | Локальная конфигурация PyInstaller (one-file exe `dist/CalcDays.exe`): `hiddenimports` и примеры в `datas`; личные конфиги не вшиваются. Игнорируется git (`*.spec`). |
+| `Readme.md` | Пользовательская документация, форматы конфигов, примеры вывода, TODO-список. |
+| `refactor.txt` | Черновик/заметки, в `.gitignore`. |
+
+## Слои и зависимости
+
+- `domain.py` — нижний слой: не импортирует другие модули проекта, не печатает, не читает ввод/файлы,
+  не использует `colorama`; валидирует инварианты `Event` в `__post_init__`.
+- `messages.py` — только тексты и форматирование; зависит от `domain` и `colorama`; не выполняет
+  расчётов и файлового I/O.
+- `config_loader.py` — чтение/валидация JSON и legacy `.py`, возвращает `list[domain.Event]`;
+  зависит от `domain`; не печатает и не импортирует `colorama`/`date_calculation.py`.
+- `input_utils.py` — интерактивный ввод; использует `domain.parse_date` и `MessageFormatter`;
+  не импортирует `colorama` и не использует рекурсию для повторов.
+- `file_utils.py` — только файловые операции отчётов (stdlib); не печатает и не импортирует `colorama`.
+- `cli.py` — разбор аргументов и пути по умолчанию; зависит от `config_loader`; `main` импортируется
+  лениво внутри `run()`.
+- `main.py` — оркестрация: меню, сбор событий, расчёт через `domain`, рендер/запись отчёта,
+  преобразование ошибок в сообщения. Не содержит расчётов дней, цветовых констант и длинных f-строк.
+
+## Команды
+
+Из корня репозитория (Windows):
+
+```powershell
+# Справка
+.venv\Scripts\python.exe main.py --help
+
+# Запуск
+.venv\Scripts\python.exe main.py
+.venv\Scripts\python.exe main.py --config date_calculation_example.json --history-dir reports
+.venv\Scripts\python.exe main.py --config date_calculation_example.py --history-dir reports
+
+# Тесты
+.venv\Scripts\python.exe -m unittest discover -s tests -v
+
+# Сборка exe
+.venv\Scripts\pyinstaller.exe CalcDays.spec
+```
+
+- Запускайте тесты именно из корня проекта: тестовые модули импортируют `domain`, `messages` и другие модули проекта напрямую.
+- `python -m unittest discover -s tests -t .` не сработает — в `tests/` нет `__init__.py`.
+- После сборки появляются `build/` и `dist/`; `dist/CalcDays.exe` — готовый бинарник.
+- `date_calculation_example.json`/`.py` — примеры для `--config`; по умолчанию без аргументов
+  ищутся `date_calculation.json`, затем `date_calculation.py`.
+
+## Поток данных
+
+1. `main(today=None)` создаёт `MessageFormatter` и один раз определяет дату (`today = date.today()`,
+   если не передана); `select_mode(msg)` один раз печатает `manual_input_warning()` и спрашивает режим
+   (`M`/`F`/`Q`) в цикле до валидного ввода (`.strip().upper()`), при ошибке печатает `invalid_input`.
+   Выход по `Q` печатает `exiting()` и возвращает `(0, False)`.
+2. Режим `M`: `manual_mode_notice`, затем `collect_events("M")` → `input_manual()` печатает
+   `manual_quit_hint()`, спрашивает тип события (`I`/`T`/`Q`) и возвращает `list[domain.Event]`
+   либо `None` при `Q`. Для `I` — четыре списка равной длины (иначе повтор с начала); для `T` —
+   `target_dates`, `titles`, `descriptions` равной длины. Ошибки формата дат/чисел переспрашиваются.
+3. Режим `F`: `collect_events("F", config_path)` берёт явный путь или `cli.find_default_config()`
+   (`date_calculation.json` → legacy `date_calculation.py` в папке exe/корне проекта) и вызывает
+   `config_loader.load_events_from_file(path)`: `.json` — схема `{"events": [...]}` с `kind`
+   `"interval"`/`"target"`, `.py` — прежние списки `start_dates`/`num_days_list`/`titles`/`descriptions`
+   и необязательный `target_events`. `ConfigError`/`InvalidDateError` печатаются через
+   `MessageFormatter` и завершают сценарий без traceback.
+4. `render_and_save(events, today, msg, history_dir=None)`: `domain.calculate_events(events, today)` →
+   `msg.file_report(results)` (рендер до записи) → база отчётов `history_dir` или
+   `cli.default_history_dir()` (`<app_dir>/Dates_from_history`) →
+   `file_utils.create_output_filename(today, base_dir=...)` →
+   `file_utils.write_report(name, content)` → печать `msg.console_event_block(result)` для каждого
+   результата. `main()` возвращает `(exit_code, wait_for_enter)`: успешный отчёт — `(0, True)`,
+   выход по `Q` — `(0, False)`, ошибки `ConfigError`/`InvalidDateError`/`DateOverflowError`/`OSError`
+   и `KeyboardInterrupt`/`EOFError` — сообщение через `MessageFormatter`, `(1, False)` и без traceback.
+   `run_cli()` ждёт Enter только при `wait_for_enter`; `__main__` в `main.py` вызывает
+   `sys.exit(cli.run())`, а `cli.py` — `sys.exit(run())`.
+5. Для каждого `EventResult`: `target_date` (для `TARGET` — сама целевая дата),
+   `days_since_start` (`None` для `TARGET`), `days_until` (дней до/после целевой даты),
+   `status` (`SOON`/`LONG`/`PASSED`); весь текст консоли и файла формирует `MessageFormatter`
+   из `EventResult` (`Target date ...` для `TARGET` вместо строк `You selected`/`Next payment date`).
+
+## Соглашения
+
+- Пользовательские строки и форматирование держите в `MessageFormatter` (`messages.py`); для сообщений,
+  различающихся в консоли и файле, возвращайте кортеж `(console_msg, file_msg)`.
+- Цвета — `colorama.Fore`/`Style`; в файл цветовые коды не пишутся (см. `create_hash_symbols`, `*_file`-методы).
+- Тексты интерфейса — на английском; комментарии в коде — на английском/русском (исторически смешаны).
+- Тесты добавляйте в `tests/` в стиле существующих: классы `unittest.TestCase`,
+  ввод мокается через `patch('builtins.input', return_value=...)`, функции ввода — через `patch('input_utils.<func>', ...)`.
+  Для фиксированной даты передавайте её явно: `main(today=date(...))` и
+  `file_utils.create_output_filename(today)` (см. `tests/test_main_flow.py`); патчить `date.today()` не нужно.
+  Для тестов отчётов используйте временную директорию (`tempfile.TemporaryDirectory`), чтобы не
+  создавать артефакты в рабочем дереве.
+- `domain.py` не должен импортировать `colorama`, печатать, читать ввод или файлы; `Event`
+  валидирует инварианты `INTERVAL`/`TARGET` в `__post_init__`, поэтому некорректный объект не создать молча.
+- `input_utils.py` не импортирует `colorama`: все промпты и ошибки ввода берёт из `MessageFormatter`,
+  использует `domain.parse_date` для дат и переспрашивает в цикле (без рекурсии).
+- `config_loader.py` и `file_utils.py` не печатают и не импортируют `colorama`; `main.py` не содержит
+  расчётов дней, цветовых констант и длинных f-строк — только оркестрацию.
+- При добавлении нового модуля, который импортируется в рантайме, добавьте его в `hiddenimports` в `CalcDays.spec`.
+- Не коммитьте личные `date_calculation.py`, `date_calculation.json`, а также `Dates_from_history/`,
+  `refactor.txt`, `.venv/`, `build/`, `dist/`.
+- Новые файлы сохраняйте в UTF-8 (в проекте есть исключения: `requirements.txt` в UTF-16 LE).
+
+## Подводные камни
+
+- `domain.parse_date` требует строгий `YYYY-MM-DD`; компактный `YYYYMMDD` отклоняется.
+  Ручной ввод возвращает даты нормализованными через `.isoformat()` (например `2025-1-1` → `2025-01-01`).
+- `domain.add_days` при переполнении бросает `DateOverflowError`, а не возвращает `None`.
+- `TARGET`-события не имеют `start_date`/`num_days`; `EventResult.days_since_start` для них `None`.
+  В legacy `.py` конфиге порядок результата: сначала интервальные события, затем `target_events`;
+  в JSON порядок элементов `events` сохраняется как задан.
+- `main()` берёт `today = date.today()` один раз (если не передан аргумент) и передаёт его и в расчёт,
+  и в `create_output_filename(today)`, так что дата отчёта и расчёта совпадают.
+- По умолчанию отчёты пишутся в `<app_dir>/Dates_from_history/YYYY-MM-DD/` (не в текущую рабочую
+  директорию); `--history-dir PATH` заменяет `Dates_from_history`, поэтому отчёты попадают в
+  `PATH/YYYY-MM-DD/...`, а не в `PATH/Dates_from_history/...`.
+- При поиске конфига по умолчанию `date_calculation.json` имеет приоритет над legacy
+  `date_calculation.py`; если JSON найден, но битый/неверной схемы, будет `ConfigError` без
+  переключения на `.py`. Явный `--config` читается по расширению (`.json` или `.py`), ошибки
+  схемы/JSON/типов/дат дают `ConfigError` или `InvalidDateError` без traceback.
+- JSON строгий: корень — объект только с `events`; у события обязателен `kind` (`interval`/`target`);
+  неизвестные/отсутствующие поля, неверные типы, `num_days` как `bool` и неверные даты отклоняются
+  с указанием индекса события и поля. Legacy `.py` загружается по пути через `importlib`, ошибки
+  выполнения оборачиваются в `ConfigError`; неверные даты legacy-списков дают `InvalidDateError`.
+- `file_utils.create_output_filename` требует `today` и сам файл не создаёт; `write_report` пишет
+  атомарно через временный файл в том же каталоге. При ошибках конфига/даты/переполнения/записи отчёт
+  не остаётся частично записанным.
+- Пауза `Press "Enter" for exit...` показывается только после успешно сформированного отчёта;
+  выход по `Q`, ошибки и прерывание ввода завершаются без неё.
+- В рабочем дереве могут быть незакоммиченные правки пользователя — не откатывайте и не перезаписывайте их без явной просьбы.
