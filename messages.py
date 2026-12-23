@@ -93,7 +93,10 @@ class MessageFormatter:
 
     def mode_selection_prompt(self):
         """Mode selection message"""
-        return "Do you want to input manually (M) or from a file (F)? (or 'Q' to quit): "
+        return (
+            f"Do you want to input manually ({Fore.GREEN}M{Fore.RESET}) or from a file "
+            f"({Fore.GREEN}F{Fore.RESET})? (or '{Fore.RED}Q{Fore.RESET}' to quit): "
+        )
 
     def manual_quit_hint(self):
         """Hint that Q quits at any input prompt"""
@@ -102,8 +105,9 @@ class MessageFormatter:
     def event_kind_prompt(self):
         """Prompt for choosing the event calculation type"""
         return (
-            "Do you want to calculate days (I) from a start date or (T) until "
-            "a target date? (or 'Q' to quit): "
+            f"Do you want to calculate days ({Fore.GREEN}I{Fore.RESET}) from a start date or "
+            f"({Fore.GREEN}T{Fore.RESET}) until a target date? "
+            f"(or '{Fore.RED}Q{Fore.RESET}' to quit): "
         )
 
     def invalid_event_kind(self, choice):
@@ -139,14 +143,14 @@ class MessageFormatter:
     def input_titles_prompt(self):
         """Prompt for a list of titles"""
         return (
-            f"Enter a list of titles, separated by a comma(,) "
+            f"Enter a list of titles, separated by a comma{Fore.GREEN}(,){Fore.RESET} "
             f"(or '{Fore.RED}Q{Fore.RESET}' to quit): "
         )
 
     def input_descriptions_prompt(self):
         """Prompt for a list of descriptions"""
         return (
-            f"Enter a list of descriptions, separated by a comma(,) "
+            f"Enter a list of descriptions, separated by a comma{Fore.GREEN}(,){Fore.RESET} "
             f"(or '{Fore.RED}Q{Fore.RESET}' to quit): "
         )
 

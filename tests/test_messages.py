@@ -101,8 +101,17 @@ class TestMessageFormatterStaticTexts(unittest.TestCase):
     def test_mode_selection_prompt(self):
         self.assertEqual(
             self.msg.mode_selection_prompt(),
-            "Do you want to input manually (M) or from a file (F)? (or 'Q' to quit): ",
+            f"Do you want to input manually ({Fore.GREEN}M{RESET}) or from a file "
+            f"({Fore.GREEN}F{RESET})? (or '{Fore.RED}Q{RESET}' to quit): ",
         )
+
+    def test_event_kind_prompt(self):
+        expected = (
+            f"Do you want to calculate days ({Fore.GREEN}I{RESET}) from a start date or "
+            f"({Fore.GREEN}T{RESET}) until a target date? "
+            f"(or '{Fore.RED}Q{RESET}' to quit): "
+        )
+        self.assertEqual(self.msg.event_kind_prompt(), expected)
 
     def test_manual_quit_hint(self):
         self.assertEqual(
@@ -127,17 +136,25 @@ class TestMessageFormatterStaticTexts(unittest.TestCase):
 
     def test_input_titles_prompt(self):
         expected = (
-            f"Enter a list of titles, separated by a comma(,) "
+            f"Enter a list of titles, separated by a comma{Fore.GREEN}(,){RESET} "
             f"(or '{Fore.RED}Q{RESET}' to quit): "
         )
         self.assertEqual(self.msg.input_titles_prompt(), expected)
 
     def test_input_descriptions_prompt(self):
         expected = (
-            f"Enter a list of descriptions, separated by a comma(,) "
+            f"Enter a list of descriptions, separated by a comma{Fore.GREEN}(,){RESET} "
             f"(or '{Fore.RED}Q{RESET}' to quit): "
         )
         self.assertEqual(self.msg.input_descriptions_prompt(), expected)
+
+    def test_input_target_date_prompt(self):
+        expected = (
+            f"Enter a list of target dates {Fore.GREEN}(YYYY-MM-DD){RESET}, "
+            f"separated by a comma{Fore.GREEN}(,){RESET} "
+            f"(or '{Fore.RED}Q{RESET}' to quit): "
+        )
+        self.assertEqual(self.msg.input_target_date_prompt(), expected)
 
     def test_invalid_manual_date(self):
         expected = (

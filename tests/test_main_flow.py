@@ -567,10 +567,10 @@ class TestMainFlowCharacterization(unittest.TestCase):
         self.assertEqual(stdout, expected_stdout)
         self.assertEqual(result, (0, False))
 
-    def test_invalid_mode_shows_normalized_choice(self):
-        stdout, _ = self._run_main_result([" x ", "Q"])
+    def test_invalid_mode_preserves_typed_case(self):
+        stdout, _ = self._run_main_result([" gG ", "Q"])
 
-        self.assertIn("Invalid input choice(X).", stdout)
+        self.assertIn("Invalid input choice(gG).", stdout)
 
     def test_manual_target_mode_console_and_file_report(self):
         events = [
@@ -900,7 +900,7 @@ class TestMainFlowCharacterization(unittest.TestCase):
         self.assertEqual(len(prompts), 2)
         expected_stdout = (
             warning_text() + "\n"
-            + f"{RED}Invalid input choice(BAD). Please enter M, F or Q.{RESET_ALL}\n"
+            + f"{RED}Invalid input choice(bad). Please enter M, F or Q.{RESET_ALL}\n"
             + f"{YELLOW}Exiting program...{RESET}\n"
         )
         self.assertEqual(stdout, expected_stdout)

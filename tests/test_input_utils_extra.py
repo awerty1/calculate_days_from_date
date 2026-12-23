@@ -217,7 +217,7 @@ class TestInputManual(unittest.TestCase):
 
     def test_invalid_kind_reprompts_then_accepts_choice(self):
         output = io.StringIO()
-        with patch("builtins.input", side_effect=["X", "i"]), patch(
+        with patch("builtins.input", side_effect=["xY", "i"]), patch(
             "input_utils.input_start_date", return_value=["2025-01-01"]
         ), patch("input_utils.input_num_days", return_value=[5]), patch(
             "input_utils.input_titles", return_value=["Title 1"]
@@ -230,7 +230,8 @@ class TestInputManual(unittest.TestCase):
             [domain.Event.interval("Title 1", "Desc 1", date(2025, 1, 1), 5)],
         )
         self.assertIn("Invalid choice:", output.getvalue())
-        self.assertIn("X", output.getvalue())
+        self.assertIn("xY", output.getvalue())
+        self.assertNotIn("XY", output.getvalue())
         self.assertIn("Please enter I, T or Q.", output.getvalue())
 
     def test_manual_quit_at_kind_prompt(self):

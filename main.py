@@ -16,10 +16,11 @@ def select_mode(msg):
     """Ask for an input mode until M, F or Q is entered; returns it uppercase."""
     print(msg.manual_input_warning())
     while True:
-        choice = input(msg.mode_selection_prompt()).strip().upper()
+        raw_choice = input(msg.mode_selection_prompt()).strip()
+        choice = raw_choice.upper()
         if choice in ("M", "F", "Q"):
             return choice
-        print(msg.invalid_input(choice))
+        print(msg.invalid_input(raw_choice))
 
 
 def collect_events(mode, config_path=None):
