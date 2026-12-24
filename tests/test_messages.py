@@ -44,7 +44,7 @@ class TestMessageFormatterStaticTexts(unittest.TestCase):
     def test_invalid_input(self):
         self.assertEqual(
             self.msg.invalid_input("X"),
-            f"{Fore.RED}Invalid input choice(X). Please enter M or F.{RESET_ALL}",
+            f"{Fore.RED}Invalid input choice(X). Please enter M, F or Q.{RESET_ALL}",
         )
 
     def test_config_error(self):
@@ -101,8 +101,17 @@ class TestMessageFormatterStaticTexts(unittest.TestCase):
     def test_mode_selection_prompt(self):
         self.assertEqual(
             self.msg.mode_selection_prompt(),
-            "Do you want to input manually (M) or from a file (F)? (or 'Q' to quit): ",
+            f"Do you want to input manually ({Fore.GREEN}M{RESET}) or from a file "
+            f"({Fore.GREEN}F{RESET})? (or '{Fore.RED}Q{RESET}' to quit): ",
         )
+
+    def test_event_kind_prompt(self):
+        expected = (
+            f"Do you want to calculate days ({Fore.GREEN}I{RESET}) from a start date or "
+            f"({Fore.GREEN}T{RESET}) until a target date? "
+            f"(or '{Fore.RED}Q{RESET}' to quit): "
+        )
+        self.assertEqual(self.msg.event_kind_prompt(), expected)
 
     def test_manual_quit_hint(self):
         self.assertEqual(
@@ -127,17 +136,25 @@ class TestMessageFormatterStaticTexts(unittest.TestCase):
 
     def test_input_titles_prompt(self):
         expected = (
-            f"Enter a list of titles, separated by a comma(,) "
+            f"Enter a list of titles, separated by a comma{Fore.GREEN}(,){RESET} "
             f"(or '{Fore.RED}Q{RESET}' to quit): "
         )
         self.assertEqual(self.msg.input_titles_prompt(), expected)
 
     def test_input_descriptions_prompt(self):
         expected = (
-            f"Enter a list of descriptions, separated by a comma(,) "
+            f"Enter a list of descriptions, separated by a comma{Fore.GREEN}(,){RESET} "
             f"(or '{Fore.RED}Q{RESET}' to quit): "
         )
         self.assertEqual(self.msg.input_descriptions_prompt(), expected)
+
+    def test_input_target_date_prompt(self):
+        expected = (
+            f"Enter a list of target dates {Fore.GREEN}(YYYY-MM-DD){RESET}, "
+            f"separated by a comma{Fore.GREEN}(,){RESET} "
+            f"(or '{Fore.RED}Q{RESET}' to quit): "
+        )
+        self.assertEqual(self.msg.input_target_date_prompt(), expected)
 
     def test_invalid_manual_date(self):
         expected = (
@@ -339,17 +356,27 @@ class TestMessageFormatterBlocks(unittest.TestCase):
         event = domain.Event.target(title, description, target_date)
         return domain.calculate_event(event, self.today)
 
+    def _labels(self, title, index=None, total=None):
+        if index is None or total is None or total <= 1:
+            return title, title
+        plain = f"[{index}/{total}] {title}"
+        console = f"{Fore.YELLOW}[{index}/{total}]{Fore.RESET} {title}"
+        return plain, console
+
     def _expected_target_console_block(
         self,
         title,
         description_console,
         target_date,
         status_console,
+        index=None,
+        total=None,
     ):
         top = STYLED_HASH * 23 + RESET_ALL
-        bottom = STYLED_HASH * 46 + "#" * (len(title) + 2) + RESET_ALL
+        plain_label, console_label = self._labels(title, index, total)
+        bottom = STYLED_HASH * 46 + "#" * (len(plain_label) + 2) + RESET_ALL
         return (
-            f"\n{top} {title} {top}\n"
+            f"\n{top} {console_label} {top}\n"
             f"{description_console}\n"
             f"Target date {Fore.RED}{target_date}{Fore.RESET}\n"
             f"{status_console}\n"
@@ -363,11 +390,14 @@ class TestMessageFormatterBlocks(unittest.TestCase):
         description,
         target_date,
         status_file,
+        index=None,
+        total=None,
     ):
         top = "#" * 23
-        bottom = "#" * 46 + "#" * (len(title) + 2)
+        plain_label, _ = self._labels(title, index, total)
+        bottom = "#" * 46 + "#" * (len(plain_label) + 2)
         return (
-            f"\n{top} {title} {top}\n"
+            f"\n{top} {plain_label} {top}\n"
             f"Description: {description}\n"
             f"Target date {target_date}\n"
             f"{status_file}\n"
@@ -384,11 +414,14 @@ class TestMessageFormatterBlocks(unittest.TestCase):
         target_date,
         days_passed,
         status_console,
+        index=None,
+        total=None,
     ):
         top = STYLED_HASH * 23 + RESET_ALL
-        bottom = STYLED_HASH * 46 + "#" * (len(title) + 2) + RESET_ALL
+        plain_label, console_label = self._labels(title, index, total)
+        bottom = STYLED_HASH * 46 + "#" * (len(plain_label) + 2) + RESET_ALL
         return (
-            f"\n{top} {title} {top}\n"
+            f"\n{top} {console_label} {top}\n"
             f"{description_console}\n"
             f"You selected {Fore.RED}{num_day}{RESET} days from the date "
             f"{Fore.GREEN}{start_date}{RESET}\n"
@@ -408,11 +441,14 @@ class TestMessageFormatterBlocks(unittest.TestCase):
         target_date,
         days_passed,
         status_file,
+        index=None,
+        total=None,
     ):
         top = "#" * 23
-        bottom = "#" * 46 + "#" * (len(title) + 2)
+        plain_label, _ = self._labels(title, index, total)
+        bottom = "#" * 46 + "#" * (len(plain_label) + 2)
         return (
-            f"\n{top} {title} {top}\n"
+            f"\n{top} {plain_label} {top}\n"
             f"Description: {description}\n"
             f"You selected {num_day} days from the date {start_date}\n"
             f"Next payment date {target_date}, {days_passed} days have passed!\n"
@@ -550,6 +586,8 @@ class TestMessageFormatterBlocks(unittest.TestCase):
             "2026-06-18",
             5,
             "Until the date 2026-06-18 left 3 days!!!",
+            index=1,
+            total=2,
         ) + self._expected_file_block(
             "beta",
             "Beta desc",
@@ -558,11 +596,88 @@ class TestMessageFormatterBlocks(unittest.TestCase):
             "2026-06-06",
             14,
             "After the date 2026-06-06 has passed 9 days!!!",
+            index=2,
+            total=2,
         )
         self.assertEqual(self.msg.file_report([soon, passed]), expected)
 
     def test_file_report_empty(self):
         self.assertEqual(self.msg.file_report([]), "")
+
+    def test_console_event_block_numbered_prefix_is_yellow(self):
+        result = self._make_result(
+            "alpha", "Alpha desc", date(2026, 6, 10), 8
+        )
+        expected = self._expected_console_block(
+            "alpha",
+            f"{Fore.YELLOW}Description: {RESET}Alpha desc",
+            8,
+            "2026-06-10",
+            "2026-06-18",
+            5,
+            f"Until the date {Fore.RED}2026-06-18{RESET} left "
+            f"{Fore.RED}3{RESET} days!!!",
+            index=1,
+            total=3,
+        )
+
+        block = self.msg.console_event_block(result, index=1, total=3)
+
+        self.assertEqual(block, expected)
+        header_line, footer_line = block.splitlines()[1], block.splitlines()[-1]
+        self.assertIn(f"{Fore.YELLOW}[1/3]{Fore.RESET} alpha", header_line)
+        self.assertEqual(footer_line.count("#"), 48 + len("[1/3] alpha"))
+
+    def test_console_event_block_single_event_has_no_number(self):
+        result = self._make_result(
+            "alpha", "Alpha desc", date(2026, 6, 10), 8
+        )
+        expected = self._expected_console_block(
+            "alpha",
+            f"{Fore.YELLOW}Description: {RESET}Alpha desc",
+            8,
+            "2026-06-10",
+            "2026-06-18",
+            5,
+            f"Until the date {Fore.RED}2026-06-18{RESET} left "
+            f"{Fore.RED}3{RESET} days!!!",
+        )
+
+        self.assertEqual(
+            self.msg.console_event_block(result, index=1, total=1), expected
+        )
+
+    def test_file_event_block_numbered_prefix_has_no_ansi(self):
+        result = self._make_target_result(
+            "beta", "Beta desc", date(2026, 6, 20)
+        )
+        expected = self._expected_target_file_block(
+            "beta",
+            "Beta desc",
+            "2026-06-20",
+            "Until the date 2026-06-20 left 5 days!!!",
+            index=2,
+            total=3,
+        )
+
+        block = self.msg.file_event_block(result, index=2, total=3)
+
+        self.assertEqual(block, expected)
+        self.assertNotIn("\x1b", block)
+        self.assertIn("[2/3] beta", block)
+
+    def test_file_report_single_event_has_no_number(self):
+        result = self._make_target_result(
+            "beta", "Beta desc", date(2026, 6, 20)
+        )
+        expected = self._expected_target_file_block(
+            "beta",
+            "Beta desc",
+            "2026-06-20",
+            "Until the date 2026-06-20 left 5 days!!!",
+        )
+
+        self.assertEqual(self.msg.file_report([result]), expected)
 
     def test_console_event_block_target_soon(self):
         result = self._make_target_result(
@@ -593,7 +708,8 @@ class TestMessageFormatterBlocks(unittest.TestCase):
             "card expiration",
             f"{Fore.YELLOW}Description: NONE{RESET}",
             "2027-01-15",
-            "More than 5 days left before the date",
+            f"Until the date {Fore.RED}2027-01-15{RESET} left "
+            f"{Fore.RED}214{RESET} days!!!",
         )
         self.assertEqual(self.msg.console_event_block(result), expected)
 
@@ -614,7 +730,7 @@ class TestMessageFormatterBlocks(unittest.TestCase):
     def test_file_event_block_target_all_statuses(self):
         cases = [
             ("soon", date(2026, 6, 15), "Until the date 2026-06-15 left 0 days!!!"),
-            ("long", date(2027, 1, 15), "More than 5 days left before the date"),
+            ("long", date(2027, 1, 15), "Until the date 2027-01-15 left 214 days!!!"),
             ("passed", date(2026, 6, 10), "After the date 2026-06-10 has passed 5 days!!!"),
         ]
         for title, target_date, status_file in cases:
@@ -642,11 +758,15 @@ class TestMessageFormatterBlocks(unittest.TestCase):
             "2026-06-15",
             5,
             "Until the date 2026-06-15 left 0 days!!!",
+            index=1,
+            total=2,
         ) + self._expected_target_file_block(
             "target",
             "Target desc",
             "2027-01-15",
-            "More than 5 days left before the date",
+            "Until the date 2027-01-15 left 214 days!!!",
+            index=2,
+            total=2,
         )
         self.assertEqual(self.msg.file_report([interval, target]), expected)
 

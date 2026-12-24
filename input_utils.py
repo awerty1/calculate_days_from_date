@@ -74,10 +74,11 @@ def input_descriptions():
 def _input_event_kind():
     """Prompt for event type: I, T or Q (returns uppercase choice)."""
     while True:
-        choice = input(_msg.event_kind_prompt()).strip().upper()
+        raw_choice = input(_msg.event_kind_prompt()).strip()
+        choice = raw_choice.upper()
         if choice in ("I", "T", "Q"):
             return choice
-        print(_msg.invalid_event_kind(choice))
+        print(_msg.invalid_event_kind(raw_choice))
 
 
 def _input_interval_events():

@@ -8,6 +8,7 @@ import cli
 import config_loader
 import domain
 import file_utils
+import logging_config
 from input_utils import input_manual
 from messages import MessageFormatter
 
@@ -16,10 +17,11 @@ def select_mode(msg):
     """Ask for an input mode until M, F or Q is entered; returns it uppercase."""
     print(msg.manual_input_warning())
     while True:
-        choice = input(msg.mode_selection_prompt()).strip().upper()
+        raw_choice = input(msg.mode_selection_prompt()).strip()
+        choice = raw_choice.upper()
         if choice in ("M", "F", "Q"):
             return choice
-        print(msg.invalid_input(choice))
+        print(msg.invalid_input(raw_choice))
 
 
 def collect_events(mode, config_path=None):
@@ -28,6 +30,7 @@ def collect_events(mode, config_path=None):
         return input_manual()
     if mode == "F":
         path = config_path if config_path is not None else cli.find_default_config()
+        logging_config.get_logger().info("Config file: %s", path)
         return config_loader.load_events_from_file(path)
     return None
 
@@ -39,8 +42,10 @@ def render_and_save(events, today, msg, history_dir=None):
     base_dir = cli.default_history_dir() if history_dir is None else history_dir
     output_filename = file_utils.create_output_filename(today, base_dir=base_dir)
     file_utils.write_report(output_filename, content)
-    for result in results:
-        print(msg.console_event_block(result))
+    logging_config.get_logger().info("Report saved: %s", output_filename)
+    total = len(results)
+    for index, result in enumerate(results, start=1):
+        print(msg.console_event_block(result, index=index, total=total))
 
 
 def main(today=None, config_path=None, history_dir=None):
@@ -55,8 +60,16 @@ def main(today=None, config_path=None, history_dir=None):
         today = date.today()
 
     try:
+        logger = logging_config.configure_logging(today)
+    except OSError:
+        logger = logging_config.get_logger()
+
+    logger.info("Application start: calculation date %s", today.isoformat())
+    try:
         mode = select_mode(msg)
+        logger.info("Mode selected: %s", mode)
         if mode == "Q":
+            logger.info("Exit: user chose Q at mode selection")
             print(msg.exiting())
             return 0, False
 
@@ -65,26 +78,36 @@ def main(today=None, config_path=None, history_dir=None):
 
         events = collect_events(mode, config_path=config_path)
         if events is None:
+            logger.info("Exit: user chose Q during input")
             print(msg.exiting())
             return 0, False
 
+        logger.info("Events collected: %d", len(events))
         render_and_save(events, today, msg, history_dir=history_dir)
+        logger.info("Completed: report generated")
         return 0, True
-    except (KeyboardInterrupt, EOFError):
+    except (KeyboardInterrupt, EOFError) as error:
+        logger.warning("Input interrupted: %s", type(error).__name__)
         print(msg.input_interrupted())
         return 1, False
     except config_loader.ConfigError as error:
+        logger.error("Config error: %s", error)
         print(msg.config_error(error))
         return 1, False
     except domain.InvalidDateError as error:
+        logger.error("Invalid date format: %s", error.date_str)
         print(msg.invalid_date_format(error.date_str))
         return 1, False
     except domain.DateOverflowError as error:
+        logger.error("Date overflow: %s", error.start_date)
         print(msg.date_overflow(error.start_date))
         return 1, False
     except OSError as error:
+        logger.error("File error: %s", error)
         print(msg.file_error(error))
         return 1, False
+    finally:
+        logging_config.close_logging()
 
 
 def run_cli(today=None, config_path=None, history_dir=None):

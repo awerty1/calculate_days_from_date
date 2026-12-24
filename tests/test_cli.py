@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 import cli
 import config_loader
+import logging_config
 
 
 class TestCliParser(unittest.TestCase):
@@ -126,8 +127,15 @@ class TestCliRun(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp_path = Path(self._tmp.name)
+        self._log_dir_patch = patch(
+            "logging_config.default_log_dir",
+            return_value=self.tmp_path / "logs",
+        )
+        self._log_dir_patch.start()
 
     def tearDown(self):
+        logging_config.close_logging()
+        self._log_dir_patch.stop()
         self._tmp.cleanup()
 
     def test_run_forwards_parsed_options_and_today(self):

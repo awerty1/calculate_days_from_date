@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from colorama import Fore, Style
 
+import logging_config
 import main as main_module
 
 
@@ -116,6 +117,18 @@ def passed_file(target_date, days_passed):
     return f"After the date {target_date} has passed {days_passed} days!!!"
 
 
+def event_label(title, index=None, total=None):
+    if index is None or total is None or total <= 1:
+        return title
+    return f"[{index}/{total}] {title}"
+
+
+def console_event_label(title, index=None, total=None):
+    if index is None or total is None or total <= 1:
+        return title
+    return f"{YELLOW}[{index}/{total}]{RESET} {title}"
+
+
 def expected_console_event(
     title,
     description,
@@ -124,11 +137,14 @@ def expected_console_event(
     target_date,
     days_passed,
     status_console,
+    index=None,
+    total=None,
 ):
     top = console_hash_top()
-    bottom = console_hash_bottom(title)
+    bottom = console_hash_bottom(event_label(title, index, total))
+    label = console_event_label(title, index, total)
     return (
-        f"\n{top} {title} {top}\n"
+        f"\n{top} {label} {top}\n"
         f"{console_description(description)}\n"
         f"{console_details(num_day, start_date, target_date, days_passed)}\n"
         f"{status_console}\n"
@@ -145,11 +161,14 @@ def expected_file_event(
     target_date,
     days_passed,
     status_file,
+    index=None,
+    total=None,
 ):
     top = file_hash_top()
-    bottom = file_hash_bottom(title)
+    label = event_label(title, index, total)
+    bottom = file_hash_bottom(label)
     return (
-        f"\n{top} {title} {top}\n"
+        f"\n{top} {label} {top}\n"
         f"Description: {description}\n"
         f"You selected {num_day} days from the date {start_date}\n"
         f"Next payment date {target_date}, {days_passed} days have passed!\n"
@@ -164,11 +183,14 @@ def expected_console_target_event(
     description,
     target_date,
     status_console,
+    index=None,
+    total=None,
 ):
     top = console_hash_top()
-    bottom = console_hash_bottom(title)
+    bottom = console_hash_bottom(event_label(title, index, total))
+    label = console_event_label(title, index, total)
     return (
-        f"\n{top} {title} {top}\n"
+        f"\n{top} {label} {top}\n"
         f"{console_description(description)}\n"
         f"Target date {RED}{target_date}{RESET}\n"
         f"{status_console}\n"
@@ -182,11 +204,14 @@ def expected_file_target_event(
     description,
     target_date,
     status_file,
+    index=None,
+    total=None,
 ):
     top = file_hash_top()
-    bottom = file_hash_bottom(title)
+    label = event_label(title, index, total)
+    bottom = file_hash_bottom(label)
     return (
-        f"\n{top} {title} {top}\n"
+        f"\n{top} {label} {top}\n"
         f"Description: {description}\n"
         f"Target date {target_date}\n"
         f"{status_file}\n"
@@ -200,8 +225,15 @@ class TestMainFlowCharacterization(unittest.TestCase):
         self._old_cwd = os.getcwd()
         self._tmp = tempfile.TemporaryDirectory()
         os.chdir(self._tmp.name)
+        self._log_dir = os.path.join(self._tmp.name, "logs")
+        self._log_dir_patch = patch(
+            "logging_config.default_log_dir", return_value=self._log_dir
+        )
+        self._log_dir_patch.start()
 
     def tearDown(self):
+        logging_config.close_logging()
+        self._log_dir_patch.stop()
         os.chdir(self._old_cwd)
         self._tmp.cleanup()
 
@@ -276,6 +308,15 @@ class TestMainFlowCharacterization(unittest.TestCase):
             "output_2026-06-15.txt",
         )
 
+    def _log_path(self, report_date=date(2026, 6, 15)):
+        return os.path.join(
+            self._log_dir, f"calc_days_{report_date.isoformat()}.log"
+        )
+
+    def _read_log(self, report_date=date(2026, 6, 15)):
+        with open(self._log_path(report_date), encoding="utf-8") as log_file:
+            return log_file.read()
+
     def test_manual_mode_console_and_file_report(self):
         # Four events cover SOON with 0 and 5 days left, LONG (>5),
         # PASSED (<0), and a multi-sentence description.
@@ -341,7 +382,8 @@ class TestMainFlowCharacterization(unittest.TestCase):
             + f"{YELLOW}Enter 'Q' at any time to quit.{RESET}\n"
         )
         expected_report = ""
-        for event in events:
+        total = len(events)
+        for index, event in enumerate(events, start=1):
             expected_stdout += expected_console_event(
                 event["title"],
                 event["description"],
@@ -350,6 +392,8 @@ class TestMainFlowCharacterization(unittest.TestCase):
                 event["target"],
                 event["passed"],
                 event["status_console"],
+                index=index,
+                total=total,
             )
             expected_report += expected_file_event(
                 event["title"],
@@ -359,6 +403,8 @@ class TestMainFlowCharacterization(unittest.TestCase):
                 event["target"],
                 event["passed"],
                 event["status_file"],
+                index=index,
+                total=total,
             )
 
         self.assertEqual(stdout, expected_stdout)
@@ -390,6 +436,8 @@ class TestMainFlowCharacterization(unittest.TestCase):
             "2026-06-18",
             5,
             soon_console("2026-06-18", 3),
+            index=1,
+            total=2,
         )
         expected_stdout += expected_console_event(
             "beta",
@@ -399,6 +447,8 @@ class TestMainFlowCharacterization(unittest.TestCase):
             "2026-06-06",
             14,
             passed_console("2026-06-06", 9),
+            index=2,
+            total=2,
         )
 
         expected_report = expected_file_event(
@@ -409,6 +459,8 @@ class TestMainFlowCharacterization(unittest.TestCase):
             "2026-06-18",
             5,
             soon_file("2026-06-18", 3),
+            index=1,
+            total=2,
         )
         expected_report += expected_file_event(
             "beta",
@@ -418,6 +470,8 @@ class TestMainFlowCharacterization(unittest.TestCase):
             "2026-06-06",
             14,
             passed_file("2026-06-06", 9),
+            index=2,
+            total=2,
         )
 
         self.assertEqual(stdout, expected_stdout)
@@ -551,7 +605,7 @@ class TestMainFlowCharacterization(unittest.TestCase):
 
         expected_stdout = (
             warning_text() + "\n"
-            + f"{RED}Invalid input choice(X). Please enter M or F.{RESET_ALL}\n"
+            + f"{RED}Invalid input choice(X). Please enter M, F or Q.{RESET_ALL}\n"
             + f"{YELLOW}Exiting program...{RESET}\n"
         )
         self.assertEqual(stdout, expected_stdout)
@@ -567,10 +621,10 @@ class TestMainFlowCharacterization(unittest.TestCase):
         self.assertEqual(stdout, expected_stdout)
         self.assertEqual(result, (0, False))
 
-    def test_invalid_mode_shows_normalized_choice(self):
-        stdout, _ = self._run_main_result([" x ", "Q"])
+    def test_invalid_mode_preserves_typed_case(self):
+        stdout, _ = self._run_main_result([" gG ", "Q"])
 
-        self.assertIn("Invalid input choice(X).", stdout)
+        self.assertIn("Invalid input choice(gG).", stdout)
 
     def test_manual_target_mode_console_and_file_report(self):
         events = [
@@ -592,8 +646,8 @@ class TestMainFlowCharacterization(unittest.TestCase):
                 "title": "long target",
                 "description": "",
                 "target": "2027-01-15",
-                "status_console": "More than 5 days left before the date",
-                "status_file": "More than 5 days left before the date",
+                "status_console": soon_console("2027-01-15", 214),
+                "status_file": soon_file("2027-01-15", 214),
             },
             {
                 "title": "passed target",
@@ -621,18 +675,23 @@ class TestMainFlowCharacterization(unittest.TestCase):
             + f"{YELLOW}Enter 'Q' at any time to quit.{RESET}\n"
         )
         expected_report = ""
-        for event in events:
+        total = len(events)
+        for index, event in enumerate(events, start=1):
             expected_stdout += expected_console_target_event(
                 event["title"],
                 event["description"],
                 event["target"],
                 event["status_console"],
+                index=index,
+                total=total,
             )
             expected_report += expected_file_target_event(
                 event["title"],
                 event["description"],
                 event["target"],
                 event["status_file"],
+                index=index,
+                total=total,
             )
 
         self.assertEqual(stdout, expected_stdout)
@@ -671,18 +730,24 @@ class TestMainFlowCharacterization(unittest.TestCase):
             "2026-06-18",
             5,
             soon_console("2026-06-18", 3),
+            index=1,
+            total=3,
         )
         expected_stdout += expected_console_target_event(
             "beta",
             "Beta desc",
             "2026-06-20",
             soon_console("2026-06-20", 5),
+            index=2,
+            total=3,
         )
         expected_stdout += expected_console_target_event(
             "gamma",
             "",
             "2027-01-15",
-            "More than 5 days left before the date",
+            soon_console("2027-01-15", 214),
+            index=3,
+            total=3,
         )
 
         expected_report = expected_file_event(
@@ -693,18 +758,24 @@ class TestMainFlowCharacterization(unittest.TestCase):
             "2026-06-18",
             5,
             soon_file("2026-06-18", 3),
+            index=1,
+            total=3,
         )
         expected_report += expected_file_target_event(
             "beta",
             "Beta desc",
             "2026-06-20",
             soon_file("2026-06-20", 5),
+            index=2,
+            total=3,
         )
         expected_report += expected_file_target_event(
             "gamma",
             "",
             "2027-01-15",
-            "More than 5 days left before the date",
+            soon_file("2027-01-15", 214),
+            index=3,
+            total=3,
         )
 
         self.assertEqual(stdout, expected_stdout)
@@ -736,12 +807,16 @@ class TestMainFlowCharacterization(unittest.TestCase):
             "2026-06-18",
             5,
             soon_console("2026-06-18", 3),
+            index=1,
+            total=2,
         )
         expected_stdout += expected_console_target_event(
             "beta",
             "",
             "2026-06-20",
             soon_console("2026-06-20", 5),
+            index=2,
+            total=2,
         )
         expected_report = expected_file_event(
             "alpha",
@@ -751,12 +826,16 @@ class TestMainFlowCharacterization(unittest.TestCase):
             "2026-06-18",
             5,
             soon_file("2026-06-18", 3),
+            index=1,
+            total=2,
         )
         expected_report += expected_file_target_event(
             "beta",
             "",
             "2026-06-20",
             soon_file("2026-06-20", 5),
+            index=2,
+            total=2,
         )
 
         self.assertEqual(stdout, expected_stdout)
@@ -900,11 +979,68 @@ class TestMainFlowCharacterization(unittest.TestCase):
         self.assertEqual(len(prompts), 2)
         expected_stdout = (
             warning_text() + "\n"
-            + f"{RED}Invalid input choice(BAD). Please enter M or F.{RESET_ALL}\n"
+            + f"{RED}Invalid input choice(bad). Please enter M, F or Q.{RESET_ALL}\n"
             + f"{YELLOW}Exiting program...{RESET}\n"
         )
         self.assertEqual(stdout, expected_stdout)
         self.assertEqual(stdout.count("IMPORTANT: Manual input data"), 1)
+
+    def test_logging_records_successful_file_mode_run(self):
+        config_path = self._write_config(
+            start_dates=["2026-06-10"],
+            num_days_list=[8],
+            titles=["alpha"],
+            descriptions=["Alpha desc"],
+        )
+
+        self._run_main(["F"], config_path=config_path)
+
+        log_text = self._read_log()
+        self.assertIn("Application start: calculation date 2026-06-15", log_text)
+        self.assertIn("Mode selected: F", log_text)
+        self.assertIn(f"Config file: {config_path}", log_text)
+        self.assertIn("Events collected: 1", log_text)
+        self.assertIn("Report saved: ", log_text)
+        self.assertIn("output_2026-06-15.txt", log_text)
+        self.assertIn("Completed: report generated", log_text)
+
+    def test_logging_records_quit_at_mode_selection(self):
+        _, result = self._run_main_result(["Q"])
+
+        self.assertEqual(result, (0, False))
+        log_text = self._read_log()
+        self.assertIn("Mode selected: Q", log_text)
+        self.assertIn("Exit: user chose Q at mode selection", log_text)
+
+    def test_logging_records_quit_during_manual_input(self):
+        _, result = self._run_main_result(["M", "Q"])
+
+        self.assertEqual(result, (0, False))
+        log_text = self._read_log()
+        self.assertIn("Mode selected: M", log_text)
+        self.assertIn("Exit: user chose Q during input", log_text)
+
+    def test_logging_records_config_error(self):
+        missing_path = os.path.join(self._tmp.name, "missing.json")
+
+        _, result = self._run_main_result(["F"], config_path=missing_path)
+
+        self.assertEqual(result, (1, False))
+        log_text = self._read_log()
+        self.assertIn("Config error:", log_text)
+        self.assertIn("missing.json", log_text)
+
+    def test_logging_records_interrupted_input(self):
+        output = io.StringIO()
+        with patch("builtins.input", side_effect=KeyboardInterrupt):
+            with contextlib.redirect_stdout(output):
+                result = main_module.main(
+                    today=date(2026, 6, 15), history_dir=self._history_dir()
+                )
+
+        self.assertEqual(result, (1, False))
+        log_text = self._read_log()
+        self.assertIn("Input interrupted: KeyboardInterrupt", log_text)
 
 
 if __name__ == "__main__":

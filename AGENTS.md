@@ -10,6 +10,10 @@
 - `TARGET` (`kind: "target"`) — явная целевая дата (`target_date`) без даты старта и числа дней;
   показывает, сколько дней осталось до даты или прошло после неё.
 
+Если событий в отчёте больше одного, заголовок каждого блока в консоли и файле содержит номер
+`[N/M] title` (например `####################### [1/2] phone #######################`); номер
+жёлтый только в консоли, в файл ANSI-цвета не пишутся. Для одиночного события номер не выводится.
+
 Программа печатает отформатированный отчёт в консоль и сохраняет его в текстовый файл в
 `<base_dir>/YYYY-MM-DD/output_YYYY-MM-DD[_N].txt`. По умолчанию `<base_dir>` —
 `<app_dir>/Dates_from_history`, где `<app_dir>` — папка exe (для собранного бинарника) или
@@ -18,6 +22,9 @@
 
 CLI-аргументы (`cli.py`): `--config PATH` (`.json` или legacy `.py`), `--history-dir PATH`,
 `--help`.
+
+Каждый запуск пишет UTF-8 лог в `<app_dir>/logs/calc_days_YYYY-MM-DD.log` (дата — дата расчёта/отчёта);
+уровень по умолчанию `INFO`, переопределяется переменной окружения `CALCDAYS_LOG_LEVEL`.
 
 Режимы ввода (выбор в главном меню):
 - `M` — ручной ввод (данные не сохраняются в исходники/конфиг, только в отчёт); после выбора
@@ -46,11 +53,12 @@ CLI-аргументы (`cli.py`): `--config PATH` (`.json` или legacy `.py`)
 | `input_utils.py` | Ручной ввод (циклы без рекурсии): `input_start_date`, `input_target_dates`, `input_num_days`, `input_titles`, `input_descriptions`, `input_manual` (выбор `I`/`T`/`Q`) → `list[domain.Event] | None`. Без `colorama`. |
 | `messages.py` | Класс `MessageFormatter`: все тексты/форматирование (цвета, разделители, `#`-заголовки), блоки события `console_event_block`, `file_event_block`, `file_report`. |
 | `file_utils.py` | `create_output_filename(today, base_dir='Dates_from_history')` — создаёт каталог и возвращает свободный путь `output_<date>[_N].txt`; `write_report(filename, content)` — атомарная запись UTF-8 через временный файл. |
+| `logging_config.py` | Настройка `logging`: `default_log_dir`, `log_path`, `resolve_log_level`, `configure_logging(report_date, log_dir=None, level=None)`, `get_logger`, `close_logging`; файл `<app_dir>/logs/calc_days_<date>.log` в UTF-8, формат `дата время УРОВЕНЬ сообщение`, уровень из `CALCDAYS_LOG_LEVEL` (по умолчанию `INFO`). Без печати и `colorama`. |
 | `date_calculation.py` | Рабочие (личные) legacy-данные пользователя; в `.gitignore`, не вшивается в exe. |
 | `date_calculation.json` | Рабочие (личные) JSON-данные пользователя; в `.gitignore`, не вшивается в exe. |
 | `date_calculation_example.json` | Пример JSON-конфига (interval + target) для режима `F`; в репозитории и в `datas` spec. |
 | `date_calculation_example.py` | Legacy Python-пример для режима `F`; хранится в репозитории. |
-| `tests/` | Юнит- и характеризационные тесты (`unittest`): домен, сообщения, ввод, файлы, конфиги, CLI, сквозной `main()`. |
+| `tests/` | Юнит- и характеризационные тесты (`unittest`): домен, сообщения, ввод, файлы, логирование, конфиги, CLI, сквозной `main()`. |
 | `CalcDays.spec` | Локальная конфигурация PyInstaller (one-file exe `dist/CalcDays.exe`): `hiddenimports` и примеры в `datas`; личные конфиги не вшиваются. Игнорируется git (`*.spec`). |
 | `Readme.md` | Пользовательская документация, форматы конфигов, примеры вывода, TODO-список. |
 | `refactor.txt` | Черновик/заметки, в `.gitignore`. |
@@ -60,12 +68,16 @@ CLI-аргументы (`cli.py`): `--config PATH` (`.json` или legacy `.py`)
 - `domain.py` — нижний слой: не импортирует другие модули проекта, не печатает, не читает ввод/файлы,
   не использует `colorama`; валидирует инварианты `Event` в `__post_init__`.
 - `messages.py` — только тексты и форматирование; зависит от `domain` и `colorama`; не выполняет
-  расчётов и файлового I/O.
+  расчётов и файлового I/O. `console_event_block(result, index=None, total=None)` и
+  `file_event_block(result, index=None, total=None)` добавляют префикс `[index/total]` только при
+  `total > 1`; `file_report(results)` нумерует все блоки сам.
 - `config_loader.py` — чтение/валидация JSON и legacy `.py`, возвращает `list[domain.Event]`;
   зависит от `domain`; не печатает и не импортирует `colorama`/`date_calculation.py`.
 - `input_utils.py` — интерактивный ввод; использует `domain.parse_date` и `MessageFormatter`;
   не импортирует `colorama` и не использует рекурсию для повторов.
 - `file_utils.py` — только файловые операции отчётов (stdlib); не печатает и не импортирует `colorama`.
+- `logging_config.py` — настройка стандартного `logging` для файлового лога; использует `cli.default_app_dir`
+  для пути по умолчанию; не печатает и не импортирует `colorama`.
 - `cli.py` — разбор аргументов и пути по умолчанию; зависит от `config_loader`; `main` импортируется
   лениво внутри `run()`.
 - `main.py` — оркестрация: меню, сбор событий, расчёт через `domain`, рендер/запись отчёта,
@@ -99,10 +111,13 @@ CLI-аргументы (`cli.py`): `--config PATH` (`.json` или legacy `.py`)
 
 ## Поток данных
 
-1. `main(today=None)` создаёт `MessageFormatter` и один раз определяет дату (`today = date.today()`,
-   если не передана); `select_mode(msg)` один раз печатает `manual_input_warning()` и спрашивает режим
-   (`M`/`F`/`Q`) в цикле до валидного ввода (`.strip().upper()`), при ошибке печатает `invalid_input`.
-   Выход по `Q` печатает `exiting()` и возвращает `(0, False)`.
+1. `main(today=None)` создаёт `MessageFormatter`, один раз определяет дату (`today = date.today()`,
+   если не передана) и настраивает файловый лог `logging_config.configure_logging(today)`;
+   `select_mode(msg)` один раз печатает `manual_input_warning()` и спрашивает режим
+   (`M`/`F`/`Q`) в цикле до валидного ввода (`.strip().upper()`), при ошибке печатает `invalid_input`
+   с исходным регистром введённого текста. Выход по `Q` печатает `exiting()` и возвращает `(0, False)`.
+   В лог пишутся старт и дата расчёта, выбранный режим, путь конфига, число событий, путь отчёта,
+   обработанные ошибки и выходы; `logging_config.close_logging()` вызывается в `finally`.
 2. Режим `M`: `manual_mode_notice`, затем `collect_events("M")` → `input_manual()` печатает
    `manual_quit_hint()`, спрашивает тип события (`I`/`T`/`Q`) и возвращает `list[domain.Event]`
    либо `None` при `Q`. Для `I` — четыре списка равной длины (иначе повтор с начала); для `T` —
@@ -114,11 +129,12 @@ CLI-аргументы (`cli.py`): `--config PATH` (`.json` или legacy `.py`)
    и необязательный `target_events`. `ConfigError`/`InvalidDateError` печатаются через
    `MessageFormatter` и завершают сценарий без traceback.
 4. `render_and_save(events, today, msg, history_dir=None)`: `domain.calculate_events(events, today)` →
-   `msg.file_report(results)` (рендер до записи) → база отчётов `history_dir` или
+   `msg.file_report(results)` (рендер до записи; нумерует блоки `[N/M]`) → база отчётов `history_dir` или
    `cli.default_history_dir()` (`<app_dir>/Dates_from_history`) →
    `file_utils.create_output_filename(today, base_dir=...)` →
-   `file_utils.write_report(name, content)` → печать `msg.console_event_block(result)` для каждого
-   результата. `main()` возвращает `(exit_code, wait_for_enter)`: успешный отчёт — `(0, True)`,
+   `file_utils.write_report(name, content)` → запись в лог пути отчёта → печать
+   `msg.console_event_block(result, index=index, total=len(results))` для каждого результата.
+   `main()` возвращает `(exit_code, wait_for_enter)`: успешный отчёт — `(0, True)`,
    выход по `Q` — `(0, False)`, ошибки `ConfigError`/`InvalidDateError`/`DateOverflowError`/`OSError`
    и `KeyboardInterrupt`/`EOFError` — сообщение через `MessageFormatter`, `(1, False)` и без traceback.
    `run_cli()` ждёт Enter только при `wait_for_enter`; `__main__` в `main.py` вызывает
@@ -139,16 +155,21 @@ CLI-аргументы (`cli.py`): `--config PATH` (`.json` или legacy `.py`)
   Для фиксированной даты передавайте её явно: `main(today=date(...))` и
   `file_utils.create_output_filename(today)` (см. `tests/test_main_flow.py`); патчить `date.today()` не нужно.
   Для тестов отчётов используйте временную директорию (`tempfile.TemporaryDirectory`), чтобы не
-  создавать артефакты в рабочем дереве.
+  создавать артефакты в рабочем дереве. Тесты `main()`/`cli.run()`, которые пишут лог, патчат
+  `logging_config.default_log_dir` на временный каталог и закрывают обработчики
+  (`logging_config.close_logging()`), чтобы не создавать `logs/` в проекте и не держать файл открытым
+  на Windows.
 - `domain.py` не должен импортировать `colorama`, печатать, читать ввод или файлы; `Event`
   валидирует инварианты `INTERVAL`/`TARGET` в `__post_init__`, поэтому некорректный объект не создать молча.
 - `input_utils.py` не импортирует `colorama`: все промпты и ошибки ввода берёт из `MessageFormatter`,
   использует `domain.parse_date` для дат и переспрашивает в цикле (без рекурсии).
 - `config_loader.py` и `file_utils.py` не печатают и не импортируют `colorama`; `main.py` не содержит
   расчётов дней, цветовых констант и длинных f-строк — только оркестрацию.
+- `logging_config.py` не печатает и не использует `colorama`; `main.py` и `collect_events`/`render_and_save`
+  берут логгер через `logging_config.get_logger()`, консольный вывод не меняется.
 - При добавлении нового модуля, который импортируется в рантайме, добавьте его в `hiddenimports` в `CalcDays.spec`.
 - Не коммитьте личные `date_calculation.py`, `date_calculation.json`, а также `Dates_from_history/`,
-  `refactor.txt`, `.venv/`, `build/`, `dist/`.
+  `logs/`, `refactor.txt`, `.venv/`, `build/`, `dist/`.
 - Новые файлы сохраняйте в UTF-8 (в проекте есть исключения: `requirements.txt` в UTF-16 LE).
 
 ## Подводные камни
@@ -175,6 +196,12 @@ CLI-аргументы (`cli.py`): `--config PATH` (`.json` или legacy `.py`)
 - `file_utils.create_output_filename` требует `today` и сам файл не создаёт; `write_report` пишет
   атомарно через временный файл в том же каталоге. При ошибках конфига/даты/переполнения/записи отчёт
   не остаётся частично записанным.
+- Лог пишется в `<app_dir>/logs/calc_days_<today>.log` (для frozen exe `<app_dir>` — папка exe),
+  дописывается при повторных запусках в ту же дату; уровень задаёт `CALCDAYS_LOG_LEVEL` (неизвестное
+  значение откатывается к `INFO`). Ошибка настройки лога (`OSError`) не ломает запуск — программа
+  продолжает без файлового лога. `main()` закрывает обработчики лога в `finally`.
+- Неверный ввод режима/типа события показывается в сообщении в исходном регистре (после `strip`),
+  например `ggfdgfd` → `Invalid input choice(ggfdgfd).`; валидация при этом регистронезависимая.
 - Пауза `Press "Enter" for exit...` показывается только после успешно сформированного отчёта;
   выход по `Q`, ошибки и прерывание ввода завершаются без неё.
 - В рабочем дереве могут быть незакоммиченные правки пользователя — не откатывайте и не перезаписывайте их без явной просьбы.
