@@ -1,14 +1,18 @@
 import contextlib
 import io
+import json
 import os
 import tempfile
 import unittest
 from datetime import date
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from colorama import Fore, Style
 
+import config_loader
+import domain
 import logging_config
 import main as main_module
 
@@ -30,8 +34,8 @@ def warning_text():
     return (
         f"{YELLOW}\n"
         "====================================================================\n"
-        " IMPORTANT: Manual input data WILL NOT be saved to the source file!\n"
-        " Data will only be written to a separate report file.\n"
+        " IMPORTANT: Manual input data is NOT saved to the source file automatically!\n"
+        " You can optionally save it to a JSON config after manual input.\n"
         "====================================================================\n"
         f"{RESET_ALL}"
     )
@@ -42,8 +46,9 @@ def notice_text():
         f"{YELLOW}\n"
         "------------------------------------------------\n"
         " Notice: Manual input mode selected.\n"
-        " Results will only be saved to the report file.\n"
-        " For permanent data storage, use file mode (F).\n"
+        " Results will only be written to the report file.\n"
+        " After input you can save events to a JSON config.\n"
+        " Use file mode (F) to load that config next time.\n"
         "------------------------------------------------\n"
         f"{RESET_ALL}"
     )
@@ -370,6 +375,7 @@ class TestMainFlowCharacterization(unittest.TestCase):
             ", ".join(str(event["num"]) for event in events),
             ", ".join(event["title"] for event in events),
             ", ".join(event["description"] for event in events),
+            "N",
         ]
 
         stdout = self._run_main(inputs)
@@ -663,6 +669,7 @@ class TestMainFlowCharacterization(unittest.TestCase):
             ", ".join(event["target"] for event in events),
             ", ".join(event["title"] for event in events),
             ", ".join(event["description"] for event in events),
+            "N",
         ]
 
         stdout = self._run_main(inputs)
@@ -699,6 +706,164 @@ class TestMainFlowCharacterization(unittest.TestCase):
         self.assertTrue(os.path.isfile(report_path))
         with open(report_path, encoding="utf-8") as report_file:
             self.assertEqual(report_file.read(), expected_report)
+
+    @staticmethod
+    def _manual_target_inputs(title, description, *save_answers):
+        return ["M", "T", "2026-06-20", title, description, *save_answers]
+
+    def _write_existing_json_config(self):
+        config_path = Path(self._tmp.name) / "existing.json"
+        config_path.write_text(
+            json.dumps(
+                {
+                    "events": [
+                        {
+                            "kind": "target",
+                            "target_date": "2026-06-18",
+                            "title": "existing",
+                        }
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+        return config_path
+
+    def test_manual_mode_save_to_default_json_config(self):
+        app_dir = Path(self._tmp.name)
+        with patch.object(
+            main_module.cli, "default_app_dir", return_value=app_dir
+        ):
+            stdout, result = self._run_main_result(
+                self._manual_target_inputs(
+                    "saved target", "Saved desc", "Y", ""
+                )
+            )
+
+        self.assertEqual(result, (0, True))
+        config_path = app_dir / "date_calculation.json"
+        self.assertTrue(config_path.is_file())
+        self.assertEqual(
+            config_loader.load_events_from_json(config_path),
+            [
+                domain.Event.target(
+                    "saved target", "Saved desc", date(2026, 6, 20)
+                )
+            ],
+        )
+        self.assertIn("Events saved to JSON config:", stdout)
+        self.assertIn(str(config_path), stdout)
+        self.assertTrue(os.path.isfile(self._report_path()))
+        self.assertIn(
+            f"Manual events saved to config: {config_path}",
+            self._read_log(),
+        )
+
+    def test_manual_mode_skip_save_keeps_config_absent(self):
+        app_dir = Path(self._tmp.name)
+        with patch.object(
+            main_module.cli, "default_app_dir", return_value=app_dir
+        ):
+            stdout, result = self._run_main_result(
+                self._manual_target_inputs("skip target", "", "N")
+            )
+
+        self.assertEqual(result, (0, True))
+        self.assertFalse((app_dir / "date_calculation.json").exists())
+        self.assertNotIn("Events saved to JSON config:", stdout)
+        self.assertTrue(os.path.isfile(self._report_path()))
+        self.assertIn("Manual config save skipped", self._read_log())
+
+    def test_manual_mode_save_appends_to_existing_config(self):
+        config_path = self._write_existing_json_config()
+
+        stdout, result = self._run_main_result(
+            self._manual_target_inputs(
+                "new target", "New desc", "Y", "existing.json", "A"
+            )
+        )
+
+        self.assertEqual(result, (0, True))
+        self.assertEqual(
+            config_loader.load_events_from_json(config_path),
+            [
+                domain.Event.target("existing", "", date(2026, 6, 18)),
+                domain.Event.target(
+                    "new target", "New desc", date(2026, 6, 20)
+                ),
+            ],
+        )
+        self.assertIn("Events saved to JSON config:", stdout)
+
+    def test_manual_mode_save_adds_json_extension_to_custom_path(self):
+        _, result = self._run_main_result(
+            self._manual_target_inputs(
+                "new target", "New desc", "Y", "gdgfgdf"
+            )
+        )
+
+        self.assertEqual(result, (0, True))
+        config_path = Path(self._tmp.name) / "gdgfgdf.json"
+        self.assertTrue(config_path.is_file())
+        self.assertFalse((Path(self._tmp.name) / "gdgfgdf").exists())
+        self.assertEqual(
+            config_loader.load_events_from_file(config_path),
+            [
+                domain.Event.target(
+                    "new target", "New desc", date(2026, 6, 20)
+                )
+            ],
+        )
+
+    def test_manual_mode_save_overwrites_existing_config(self):
+        config_path = self._write_existing_json_config()
+
+        _, result = self._run_main_result(
+            self._manual_target_inputs(
+                "new target", "New desc", "Y", "existing.json", "O"
+            )
+        )
+
+        self.assertEqual(result, (0, True))
+        self.assertEqual(
+            config_loader.load_events_from_json(config_path),
+            [
+                domain.Event.target(
+                    "new target", "New desc", date(2026, 6, 20)
+                )
+            ],
+        )
+
+    def test_manual_mode_save_cancel_at_existing_config_keeps_it(self):
+        config_path = self._write_existing_json_config()
+        original = config_path.read_text(encoding="utf-8")
+
+        _, result = self._run_main_result(
+            self._manual_target_inputs(
+                "new target", "New desc", "Y", "existing.json", "Q"
+            )
+        )
+
+        self.assertEqual(result, (0, True))
+        self.assertEqual(config_path.read_text(encoding="utf-8"), original)
+        self.assertTrue(os.path.isfile(self._report_path()))
+        self.assertIn("Manual config save cancelled:", self._read_log())
+
+    def test_manual_mode_save_error_still_generates_report(self):
+        config_path = Path(self._tmp.name) / "existing.json"
+        config_path.write_text("{broken", encoding="utf-8")
+
+        stdout, result = self._run_main_result(
+            self._manual_target_inputs(
+                "new target", "New desc", "Y", "existing.json", "A"
+            )
+        )
+
+        self.assertEqual(result, (1, True))
+        self.assertIn(f"{RED}Config save error:", stdout)
+        self.assertEqual(config_path.read_text(encoding="utf-8"), "{broken")
+        self.assertTrue(os.path.isfile(self._report_path()))
+        self.assertIn("Config save error:", self._read_log())
 
     def test_file_mode_mixed_interval_and_target_events(self):
         config_path = self._write_config(

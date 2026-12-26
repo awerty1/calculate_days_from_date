@@ -8,8 +8,8 @@ import cli
 import config_loader
 import domain
 import file_utils
+import input_utils
 import logging_config
-from input_utils import input_manual
 from messages import MessageFormatter
 
 
@@ -27,12 +27,45 @@ def select_mode(msg):
 def collect_events(mode, config_path=None):
     """Return events for the selected mode, or None if the user quits."""
     if mode == "M":
-        return input_manual()
+        return input_utils.input_manual()
     if mode == "F":
         path = config_path if config_path is not None else cli.find_default_config()
         logging_config.get_logger().info("Config file: %s", path)
         return config_loader.load_events_from_file(path)
     return None
+
+
+def maybe_save_manual_config(events, msg):
+    """Optionally save manual events to JSON; return True on save error."""
+    logger = logging_config.get_logger()
+    if input_utils.input_save_manual_config() == "N":
+        logger.info("Manual config save skipped")
+        return False
+
+    default_path = cli.default_app_dir() / cli.DEFAULT_CONFIG_JSON
+    path = input_utils.input_config_path(default_path)
+    if path is None:
+        logger.info("Manual config save cancelled")
+        return False
+
+    append = False
+    if path.exists():
+        action = input_utils.input_existing_config_action(path)
+        if action == "Q":
+            logger.info("Manual config save cancelled: %s", path)
+            return False
+        append = action == "A"
+
+    try:
+        config_loader.save_events_to_json(path, events, append=append)
+    except (config_loader.ConfigError, OSError) as error:
+        logger.error("Config save error: %s", error)
+        print(msg.config_save_error(error))
+        return True
+
+    logger.info("Manual events saved to config: %s", path)
+    print(msg.manual_config_saved(path))
+    return False
 
 
 def render_and_save(events, today, msg, history_dir=None):
@@ -83,9 +116,12 @@ def main(today=None, config_path=None, history_dir=None):
             return 0, False
 
         logger.info("Events collected: %d", len(events))
+        save_failed = False
+        if mode == "M" and events:
+            save_failed = maybe_save_manual_config(events, msg)
         render_and_save(events, today, msg, history_dir=history_dir)
         logger.info("Completed: report generated")
-        return 0, True
+        return (1 if save_failed else 0), True
     except (KeyboardInterrupt, EOFError) as error:
         logger.warning("Input interrupted: %s", type(error).__name__)
         print(msg.input_interrupted())

@@ -2,6 +2,7 @@ import contextlib
 import io
 import unittest
 from datetime import date
+from pathlib import Path
 from unittest.mock import patch
 
 import domain
@@ -326,6 +327,89 @@ class TestInputTargetDates(unittest.TestCase):
         with patch("builtins.input", return_value=" Q "):
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertIsNone(input_utils.input_target_dates())
+
+
+class TestManualConfigSavePrompts(unittest.TestCase):
+    def test_save_choice_accepts_y_n_and_empty_defaults_to_n(self):
+        with patch("builtins.input", side_effect=["y"]):
+            self.assertEqual(input_utils.input_save_manual_config(), "Y")
+        with patch("builtins.input", side_effect=[" N "]):
+            self.assertEqual(input_utils.input_save_manual_config(), "N")
+        with patch("builtins.input", side_effect=[""]):
+            self.assertEqual(input_utils.input_save_manual_config(), "N")
+
+    def test_save_choice_reprompts_invalid_preserving_case(self):
+        output = io.StringIO()
+        with patch("builtins.input", side_effect=["xY", "yes", " Y "]):
+            with contextlib.redirect_stdout(output):
+                result = input_utils.input_save_manual_config()
+
+        self.assertEqual(result, "Y")
+        self.assertIn("Invalid input choice(xY). Please enter Y or N.", output.getvalue())
+        self.assertIn("Invalid input choice(yes).", output.getvalue())
+
+    def test_config_path_empty_uses_default_and_q_skips(self):
+        default_path = "C:/app/date_calculation.json"
+        with patch("builtins.input", return_value=""):
+            self.assertEqual(
+                input_utils.input_config_path(default_path),
+                Path(default_path),
+            )
+        with patch("builtins.input", return_value=" q "):
+            self.assertIsNone(input_utils.input_config_path(default_path))
+        with patch("builtins.input", return_value="custom.json"):
+            self.assertEqual(
+                input_utils.input_config_path(default_path),
+                Path("custom.json"),
+            )
+
+    def test_config_path_without_suffix_gets_json_appended(self):
+        default_path = "C:/app/date_calculation.json"
+        with patch("builtins.input", return_value="gdgfgdf"):
+            self.assertEqual(
+                input_utils.input_config_path(default_path),
+                Path("gdgfgdf.json"),
+            )
+        with patch("builtins.input", return_value="nested/custom"):
+            self.assertEqual(
+                input_utils.input_config_path(default_path),
+                Path("nested/custom.json"),
+            )
+
+    def test_config_path_rejects_non_json_suffix_and_reprompts(self):
+        default_path = "C:/app/date_calculation.json"
+        output = io.StringIO()
+        with patch("builtins.input", side_effect=["foo.py", "foo.txt", "ok.JSON"]):
+            with contextlib.redirect_stdout(output):
+                result = input_utils.input_config_path(default_path)
+
+        self.assertEqual(result, Path("ok.JSON"))
+        printed = output.getvalue()
+        self.assertEqual(
+            printed.count("Config path must use the .json extension:"),
+            2,
+        )
+        self.assertIn("foo.py", printed)
+        self.assertIn("foo.txt", printed)
+
+    def test_existing_config_action_reprompts_and_returns_choice(self):
+        output = io.StringIO()
+        with patch("builtins.input", side_effect=["x", "a"]):
+            with contextlib.redirect_stdout(output):
+                result = input_utils.input_existing_config_action("config.json")
+
+        self.assertEqual(result, "A")
+        self.assertIn("Invalid choice:", output.getvalue())
+        self.assertIn("x", output.getvalue())
+        self.assertIn("Please enter A, O or Q.", output.getvalue())
+        for answer, expected in (("o", "O"), (" q ", "Q")):
+            with self.subTest(answer=answer), patch(
+                "builtins.input", return_value=answer
+            ):
+                self.assertEqual(
+                    input_utils.input_existing_config_action("config.json"),
+                    expected,
+                )
 
 
 if __name__ == "__main__":

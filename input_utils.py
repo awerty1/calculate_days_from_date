@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import domain
 from messages import MessageFormatter
 
@@ -163,3 +165,45 @@ def input_manual():
     if kind_choice == "I":
         return _input_interval_events()
     return _input_target_events()
+
+
+def input_save_manual_config():
+    """Ask whether to save manual events to JSON; returns Y or N."""
+    while True:
+        raw_choice = input(_msg.save_manual_config_prompt()).strip()
+        choice = raw_choice.upper()
+        if choice in ("Y", "N"):
+            return choice
+        if not raw_choice:
+            return "N"
+        print(_msg.invalid_yes_no(raw_choice))
+
+
+def input_config_path(default_path):
+    """Ask for a JSON config path; empty uses default, Q skips saving.
+
+    A path without an extension gets '.json' appended. Paths with another
+    extension are rejected and the prompt is repeated.
+    """
+    while True:
+        raw_path = input(_msg.config_path_prompt(default_path)).strip()
+        if raw_path.upper() == "Q":
+            return None
+        if not raw_path:
+            return Path(default_path)
+        path = Path(raw_path).expanduser()
+        if not path.suffix:
+            return path.with_name(path.name + ".json")
+        if path.suffix.lower() == ".json":
+            return path
+        print(_msg.invalid_config_path(path))
+
+
+def input_existing_config_action(path):
+    """Ask what to do with an existing config: A, O or Q."""
+    while True:
+        raw_choice = input(_msg.existing_config_prompt(path)).strip()
+        choice = raw_choice.upper()
+        if choice in ("A", "O", "Q"):
+            return choice
+        print(_msg.invalid_config_action(raw_choice))

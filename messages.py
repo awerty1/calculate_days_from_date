@@ -37,8 +37,8 @@ class MessageFormatter:
         """Warning about manual data entry"""
         return (
             f"{Fore.YELLOW}{self.newline}{self.sep_gl * self.sep_count_gl}{self.newline}"
-            f" IMPORTANT: Manual input data WILL NOT be saved to the source file!{self.newline}"
-            f" Data will only be written to a separate report file.{self.newline}"
+            f" IMPORTANT: Manual input data is NOT saved to the source file automatically!{self.newline}"
+            f" You can optionally save it to a JSON config after manual input.{self.newline}"
             f"{self.sep_gl * self.sep_count_gl}{self.newline}{Style.RESET_ALL}"
         )
 
@@ -47,8 +47,9 @@ class MessageFormatter:
         return (
             f"{Fore.YELLOW}{self.newline}{self.sep_m * self.sep_count_m}{self.newline}"
             f" Notice: Manual input mode selected.{self.newline}"
-            f" Results will only be saved to the report file.{self.newline}"
-            f" For permanent data storage, use file mode (F).{self.newline}"
+            f" Results will only be written to the report file.{self.newline}"
+            f" After input you can save events to a JSON config.{self.newline}"
+            f" Use file mode (F) to load that config next time.{self.newline}"
             f"{self.sep_m * self.sep_count_m}{self.newline}{Style.RESET_ALL}"
         )
 
@@ -116,6 +117,56 @@ class MessageFormatter:
             f"{Fore.RED}Invalid choice: {Fore.BLUE}{choice}{Fore.RESET}"
             f"{Fore.RED}. Please enter I, T or Q.{Fore.RESET}"
         )
+
+    def save_manual_config_prompt(self):
+        """Prompt to optionally save manual events to a JSON config"""
+        return (
+            f"Save these events to the JSON config? "
+            f"({Fore.GREEN}Y{Fore.RESET}/{Fore.RED}N{Fore.RESET}): "
+        )
+
+    def invalid_yes_no(self, choice):
+        """Message about an invalid yes/no choice"""
+        return (
+            f"{Fore.RED}Invalid input choice({choice}). Please enter Y or N.{Fore.RESET}"
+        )
+
+    def config_path_prompt(self, default_path):
+        """Prompt for the JSON config path to save manual events to"""
+        return (
+            f"Enter JSON config path (default: {Fore.GREEN}{default_path}{Fore.RESET}, "
+            f"or '{Fore.RED}Q{Fore.RESET}' to skip saving): "
+        )
+
+    def existing_config_prompt(self, path):
+        """Prompt for the action when the target config already exists"""
+        return (
+            f"Config file already exists: {Fore.YELLOW}{path}{Fore.RESET}{self.newline}"
+            f"Append ({Fore.GREEN}A{Fore.RESET}), overwrite ({Fore.GREEN}O{Fore.RESET}) "
+            f"or cancel ('{Fore.RED}Q{Fore.RESET}')? "
+        )
+
+    def invalid_config_action(self, choice):
+        """Message about an invalid existing-config action"""
+        return (
+            f"{Fore.RED}Invalid choice: {Fore.BLUE}{choice}{Fore.RESET}"
+            f"{Fore.RED}. Please enter A, O or Q.{Fore.RESET}"
+        )
+
+    def invalid_config_path(self, path):
+        """Message about a config path with an unsupported extension"""
+        return (
+            f"{Fore.RED}Config path must use the .json extension: "
+            f"{Fore.BLUE}{path}{Fore.RESET}"
+        )
+
+    def manual_config_saved(self, path):
+        """Message shown after manual events were saved to a JSON config"""
+        return f"{Fore.GREEN}Events saved to JSON config: {path}{Fore.RESET}"
+
+    def config_save_error(self, error):
+        """Message about a failure to save manual events to a JSON config"""
+        return f"{Fore.RED}Config save error: {error}{Fore.RESET}"
 
     def input_start_date_prompt(self):
         """Prompt for a list of start dates"""

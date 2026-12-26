@@ -22,8 +22,8 @@ class TestMessageFormatterStaticTexts(unittest.TestCase):
         expected = (
             f"{Fore.YELLOW}\n"
             "====================================================================\n"
-            " IMPORTANT: Manual input data WILL NOT be saved to the source file!\n"
-            " Data will only be written to a separate report file.\n"
+            " IMPORTANT: Manual input data is NOT saved to the source file automatically!\n"
+            " You can optionally save it to a JSON config after manual input.\n"
             "====================================================================\n"
             f"{RESET_ALL}"
         )
@@ -34,12 +34,68 @@ class TestMessageFormatterStaticTexts(unittest.TestCase):
             f"{Fore.YELLOW}\n"
             "------------------------------------------------\n"
             " Notice: Manual input mode selected.\n"
-            " Results will only be saved to the report file.\n"
-            " For permanent data storage, use file mode (F).\n"
+            " Results will only be written to the report file.\n"
+            " After input you can save events to a JSON config.\n"
+            " Use file mode (F) to load that config next time.\n"
             "------------------------------------------------\n"
             f"{RESET_ALL}"
         )
         self.assertEqual(self.msg.manual_mode_notice(), expected)
+
+    def test_save_manual_config_prompt(self):
+        self.assertEqual(
+            self.msg.save_manual_config_prompt(),
+            f"Save these events to the JSON config? "
+            f"({Fore.GREEN}Y{Fore.RESET}/{Fore.RED}N{Fore.RESET}): ",
+        )
+
+    def test_invalid_yes_no(self):
+        self.assertEqual(
+            self.msg.invalid_yes_no("xY"),
+            f"{Fore.RED}Invalid input choice(xY). Please enter Y or N.{Fore.RESET}",
+        )
+
+    def test_config_path_prompt(self):
+        self.assertEqual(
+            self.msg.config_path_prompt("date_calculation.json"),
+            f"Enter JSON config path (default: "
+            f"{Fore.GREEN}date_calculation.json{Fore.RESET}, "
+            f"or '{Fore.RED}Q{Fore.RESET}' to skip saving): ",
+        )
+
+    def test_existing_config_prompt(self):
+        self.assertEqual(
+            self.msg.existing_config_prompt("path.json"),
+            f"Config file already exists: {Fore.YELLOW}path.json{Fore.RESET}\n"
+            f"Append ({Fore.GREEN}A{Fore.RESET}), overwrite ({Fore.GREEN}O{Fore.RESET}) "
+            f"or cancel ('{Fore.RED}Q{Fore.RESET}')? ",
+        )
+
+    def test_invalid_config_action(self):
+        self.assertEqual(
+            self.msg.invalid_config_action("x"),
+            f"{Fore.RED}Invalid choice: {Fore.BLUE}x{Fore.RESET}"
+            f"{Fore.RED}. Please enter A, O or Q.{Fore.RESET}",
+        )
+
+    def test_invalid_config_path(self):
+        self.assertEqual(
+            self.msg.invalid_config_path("foo.txt"),
+            f"{Fore.RED}Config path must use the .json extension: "
+            f"{Fore.BLUE}foo.txt{Fore.RESET}",
+        )
+
+    def test_manual_config_saved(self):
+        self.assertEqual(
+            self.msg.manual_config_saved("path.json"),
+            f"{Fore.GREEN}Events saved to JSON config: path.json{Fore.RESET}",
+        )
+
+    def test_config_save_error(self):
+        self.assertEqual(
+            self.msg.config_save_error("boom"),
+            f"{Fore.RED}Config save error: boom{Fore.RESET}",
+        )
 
     def test_invalid_input(self):
         self.assertEqual(

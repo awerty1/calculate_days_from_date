@@ -13,8 +13,9 @@ Events can be defined in two ways:
   days are left until the date or have passed after it, without a start date or number of days.
 
 Events can be entered manually (`M`, with a choice of `I` for interval or `T` for target) or loaded
-from a JSON config file / legacy Python config file (`F`). Nothing is saved back to the source or
-config file: the formatted report is printed to the console and written to a text file.
+from a JSON config file / legacy Python config file (`F`). The formatted report is printed to the
+console and written to a text file. After manual input you can optionally save the entered events to
+a JSON config; source files are never modified without asking.
 
 If the report contains more than one event, each event header includes its number in the format
 `[N/M] title` (for example `[1/2] phone`; the number is yellow in the console only). A single event
@@ -118,6 +119,22 @@ Rules:
   `description`.
 - Interval events are reported first, followed by target events.
 
+### Saving manual input to JSON
+
+After successful manual input the program asks `Save these events to the JSON config? (Y/N):`
+(empty input means `N`). If you answer `Y`:
+
+- enter a JSON path (empty input uses `<app_dir>/date_calculation.json`, `Q` skips saving; a path
+  without an extension gets `.json` appended, and paths with another extension are rejected and
+  re-prompted);
+- if the file already exists, choose `A` (append to existing events), `O` (overwrite) or `Q` (cancel);
+- append validates the existing JSON first and leaves the file unchanged on error;
+- the saved file uses the same schema as the JSON config above and can be loaded with `F`;
+- `--config PATH` does not change the default save path; enter a custom path explicitly to save
+  somewhere else;
+- if saving fails, a `Config save error` message is shown and logged, the report is still generated,
+  and the exit code is 1.
+
 ## Command line arguments
 
 ```text
@@ -155,8 +172,8 @@ Using `date_calculation_example.json` shown above:
 
 ```text
 ====================================================================
- IMPORTANT: Manual input data WILL NOT be saved to the source file!
- Data will only be written to a separate report file.
+ IMPORTANT: Manual input data is NOT saved to the source file automatically!
+ You can optionally save it to a JSON config after manual input.
 ====================================================================
 
 Do you want to input manually (M) or from a file (F)? (or 'Q' to quit): F
@@ -187,16 +204,17 @@ Dates use the strict `YYYY-MM-DD` format; `Q` quits at any prompt.
 
 ```text
 ====================================================================
- IMPORTANT: Manual input data WILL NOT be saved to the source file!
- Data will only be written to a separate report file.
+ IMPORTANT: Manual input data is NOT saved to the source file automatically!
+ You can optionally save it to a JSON config after manual input.
 ====================================================================
 
 Do you want to input manually (M) or from a file (F)? (or 'Q' to quit): M
 
 ------------------------------------------------
  Notice: Manual input mode selected.
- Results will only be saved to the report file.
- For permanent data storage, use file mode (F).
+ Results will only be written to the report file.
+ After input you can save events to a JSON config.
+ Use file mode (F) to load that config next time.
 ------------------------------------------------
 
 Enter 'Q' at any time to quit.
@@ -205,6 +223,7 @@ Enter a list of start dates (YYYY-MM-DD), separated by a comma(,) (or 'Q' to qui
 Enter a list of numbers of days, separated by a comma(,) (or 'Q' to quit): 3, 19
 Enter a list of titles, separated by a comma(,) (or 'Q' to quit): test1, test2
 Enter a list of descriptions, separated by a comma(,) (or 'Q' to quit): text1, text2
+Save these events to the JSON config? (Y/N): N
 
 ####################### [1/2] test1 #######################
 Description: text1
@@ -230,16 +249,17 @@ Press "Enter" for exit...
 
 ```text
 ====================================================================
- IMPORTANT: Manual input data WILL NOT be saved to the source file!
- Data will only be written to a separate report file.
+ IMPORTANT: Manual input data is NOT saved to the source file automatically!
+ You can optionally save it to a JSON config after manual input.
 ====================================================================
 
 Do you want to input manually (M) or from a file (F)? (or 'Q' to quit): M
 
 ------------------------------------------------
  Notice: Manual input mode selected.
- Results will only be saved to the report file.
- For permanent data storage, use file mode (F).
+ Results will only be written to the report file.
+ After input you can save events to a JSON config.
+ Use file mode (F) to load that config next time.
 ------------------------------------------------
 
 Enter 'Q' at any time to quit.
@@ -247,6 +267,7 @@ Do you want to calculate days (I) from a start date or (T) until a target date? 
 Enter a list of target dates (YYYY-MM-DD), separated by a comma(,) (or 'Q' to quit): 2026-12-25, 2026-12-10
 Enter a list of titles, separated by a comma(,) (or 'Q' to quit): target soon, target passed
 Enter a list of descriptions, separated by a comma(,) (or 'Q' to quit): soon desc, passed desc
+Save these events to the JSON config? (Y/N): N
 
 ####################### [1/2] target soon #######################
 Description: soon desc
@@ -300,7 +321,7 @@ source.
 4. Add msg file for msg in the main +
 5. Add a description to each event date +
 6. Change "date_calculation_example.py" to "date_calculation_example.json" +
-7. Added to file frm manual input (need thinking)
+7. Save manual input to JSON config +
 8. Added logging +
 9. Optimize and refactoring main.py file (double msg + output_file.write) +
 10. Add quit on hotkey Q +
