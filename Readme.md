@@ -31,17 +31,40 @@ without colors, and an empty description is shown as `NONE`.
 
 ## HOW TO USE
 
-Run the program from the project root (or use the **RUN** button in PyCharm for `main.py`):
+The program runs on Windows, Linux and macOS with Python 3.11+ (tested on Python 3.13).
+Only `colorama` is needed at runtime (`requirements.txt`).
+
+### Windows
+
+Run from the project root (or use the **RUN** button in PyCharm for `main.py`):
 
 ```powershell
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
 .venv\Scripts\python.exe main.py
+```
+
+### Linux / macOS
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python main.py
 ```
 
 You can also pass config and history options directly:
 
 ```powershell
+# Windows
 .venv\Scripts\python.exe main.py --config date_calculation_example.json
 .venv\Scripts\python.exe main.py --config date_calculation_example.json --history-dir reports
+```
+
+```bash
+# Linux / macOS (with .venv activated)
+python main.py --config date_calculation_example.json
+python main.py --config date_calculation_example.json --history-dir reports
 ```
 
 Then choose a mode in the main menu:
@@ -303,23 +326,46 @@ without a traceback.
 The tests are in the `tests/` folder and use `unittest`. Run them from the project root:
 
 ```powershell
+# Windows
 .venv\Scripts\python.exe -m unittest discover -s tests
+```
+
+```bash
+# Linux / macOS (with .venv activated)
+python -m unittest discover -s tests
 ```
 
 Use `-v` for verbose output. The suite covers the domain calculations, message formatting, manual
 input, report files, JSON/legacy Python config loading, CLI arguments/default paths and end-to-end
-`main()` scenarios.
+`main()` scenarios. GitHub Actions runs the same suite on `ubuntu-latest`, `windows-latest` and
+`macos-latest` for pushes to `main`/`feature` and pull requests to `main`
+(`.github/workflows/tests.yml`).
 
 # Build (optional)
 
+Build dependencies are in `requirements-build.txt` (PyInstaller and its dependencies). PyInstaller
+builds a native executable for the current OS only, so build separately on each target OS.
+
+Windows:
+
 ```powershell
-.venv\Scripts\pyinstaller.exe CalcDays.spec
+.venv\Scripts\python.exe -m pip install -r requirements-build.txt
+.venv\Scripts\python.exe -m PyInstaller CalcDays.spec
 ```
 
-The built executable is `dist/CalcDays.exe`. It looks for `date_calculation.json`, then
-`date_calculation.py`, next to the exe, writes reports to `<exe folder>/Dates_from_history/` and
-logs to `<exe folder>/logs/`. `--config` and `--history-dir` work the same way as when running from
-source.
+The built executable is `dist/CalcDays.exe`.
+
+Linux / macOS (with `.venv` activated):
+
+```bash
+python -m pip install -r requirements-build.txt
+python -m PyInstaller CalcDays.spec
+```
+
+The built executable is `dist/CalcDays`. It looks for `date_calculation.json`, then
+`date_calculation.py`, next to the executable, writes reports to `<exe folder>/Dates_from_history/`
+and logs to `<exe folder>/logs/`. `--config` and `--history-dir` work the same way as when running
+from source.
 
 # TODO BLOCK
 1. Email msgs
