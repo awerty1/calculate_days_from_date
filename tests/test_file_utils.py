@@ -5,7 +5,7 @@ from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
-import file_utils
+from calcdays import file_utils
 
 
 FIXED_TODAY = date(2026, 6, 15)
@@ -111,7 +111,7 @@ class TestWriteReport(unittest.TestCase):
             self.assertEqual(report_file.read(), "new")
 
     def test_failed_write_leaves_no_partial_file(self):
-        with patch("file_utils.os.replace", side_effect=OSError("replace failed")):
+        with patch("calcdays.file_utils.os.replace", side_effect=OSError("replace failed")):
             with self.assertRaises(OSError):
                 file_utils.write_report(self.report_path, "content")
 

@@ -6,8 +6,8 @@ from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 
-import config_loader
-import domain
+from calcdays import config_loader
+from calcdays import domain
 
 
 def interval_module(**overrides):
@@ -869,6 +869,365 @@ class TestSaveEventsToJson(unittest.TestCase):
 
         self.assertEqual(path.read_text(encoding="utf-8"), "{broken")
         self.assertEqual(list(self.tmp_path.iterdir()), [path])
+
+
+class TestCreateTemplateConfig(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp_path = Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_create_template_config_writes_valid_example_and_creates_dirs(self):
+        path = self.tmp_path / "nested" / "date_calculation.json"
+
+        result = config_loader.create_template_config(path)
+
+        self.assertEqual(result, path)
+        self.assertTrue(path.is_file())
+        events = config_loader.load_events_from_json(path)
+        self.assertEqual(
+            events,
+            [
+                domain.Event.interval(
+                    "phone",
+                    "Payment for my phone.",
+                    date(2026, 11, 12),
+                    88,
+                ),
+                domain.Event.target(
+                    "Meter verification",
+                    "Time before meter verification",
+                    date(2027, 1, 15),
+                ),
+            ],
+        )
+        root_example = (
+            Path(__file__).resolve().parent.parent
+            / "date_calculation_example.json"
+        )
+        self.assertEqual(
+            json.loads(path.read_text(encoding="utf-8")),
+            json.loads(root_example.read_text(encoding="utf-8")),
+        )
+
+    def test_create_template_config_refuses_existing_file(self):
+        path = self.tmp_path / "date_calculation.json"
+        path.write_text("keep me", encoding="utf-8")
+
+        with self.assertRaises(config_loader.ConfigError) as context:
+            config_loader.create_template_config(path)
+
+        self.assertIn("Config file already exists", str(context.exception))
+        self.assertEqual(path.read_text(encoding="utf-8"), "keep me")
+
+
+class TestJsonRepeatConfig(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp_path = Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def _write_json(self, events, name="events.json"):
+        path = self.tmp_path / name
+        path.write_text(
+            json.dumps({"events": events}, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        return path
+
+    def test_loads_repeating_interval_and_target_events(self):
+        path = self._write_json(
+            [
+                {
+                    "kind": "interval",
+                    "start_date": "2026-11-12",
+                    "num_days": 88,
+                    "title": "phone",
+                    "description": "Phone payment.",
+                    "repeat": "quarterly",
+                    "repeat_interval": 2,
+                    "repeat_until": "2027-12-31",
+                },
+                {
+                    "kind": "target",
+                    "target_date": "2026-01-31",
+                    "title": "rent",
+                    "repeat": "monthly",
+                },
+            ]
+        )
+
+        events = config_loader.load_events_from_json(path)
+
+        self.assertEqual(
+            events,
+            [
+                domain.Event.interval(
+                    "phone",
+                    "Phone payment.",
+                    date(2026, 11, 12),
+                    88,
+                    repeat=domain.RepeatPeriod.QUARTERLY,
+                    repeat_interval=2,
+                    repeat_until=date(2027, 12, 31),
+                ),
+                domain.Event.target(
+                    "rent",
+                    "",
+                    date(2026, 1, 31),
+                    repeat=domain.RepeatPeriod.MONTHLY,
+                ),
+            ],
+        )
+
+    def test_serializes_repeat_fields_only_when_needed(self):
+        events = [
+            domain.Event.interval(
+                "phone",
+                "Phone",
+                date(2026, 11, 12),
+                88,
+                repeat=domain.RepeatPeriod.MONTHLY,
+                repeat_interval=2,
+                repeat_until=date(2027, 12, 31),
+            ),
+            domain.Event.target(
+                "rent",
+                "Rent",
+                date(2026, 1, 31),
+                repeat=domain.RepeatPeriod.MONTHLY,
+            ),
+            domain.Event.target("one-time", "", date(2027, 1, 15)),
+        ]
+
+        data = config_loader.events_to_json_data(events)
+
+        self.assertEqual(
+            data,
+            {
+                "events": [
+                    {
+                        "kind": "interval",
+                        "start_date": "2026-11-12",
+                        "num_days": 88,
+                        "title": "phone",
+                        "description": "Phone",
+                        "repeat": "monthly",
+                        "repeat_interval": 2,
+                        "repeat_until": "2027-12-31",
+                    },
+                    {
+                        "kind": "target",
+                        "target_date": "2026-01-31",
+                        "title": "rent",
+                        "description": "Rent",
+                        "repeat": "monthly",
+                    },
+                    {
+                        "kind": "target",
+                        "target_date": "2027-01-15",
+                        "title": "one-time",
+                        "description": "",
+                    },
+                ]
+            },
+        )
+
+    def test_save_and_load_roundtrip_repeating_events(self):
+        path = self.tmp_path / "nested" / "config.json"
+        events = [
+            domain.Event.interval(
+                "Платёж",
+                "Описание",
+                date(2026, 1, 1),
+                10,
+                repeat=domain.RepeatPeriod.WEEKLY,
+                repeat_interval=2,
+                repeat_until=date(2026, 12, 31),
+            ),
+            domain.Event.target(
+                "Проверка",
+                "",
+                date(2026, 1, 31),
+                repeat=domain.RepeatPeriod.MONTHLY,
+            ),
+        ]
+
+        config_loader.save_events_to_json(path, events)
+
+        self.assertEqual(config_loader.load_events_from_json(path), events)
+
+    def test_invalid_repeat_value_is_rejected(self):
+        path = self._write_json(
+            [
+                {
+                    "kind": "target",
+                    "target_date": "2026-01-31",
+                    "title": "rent",
+                    "repeat": "hourly",
+                }
+            ]
+        )
+
+        with self.assertRaises(config_loader.ConfigError) as context:
+            config_loader.load_events_from_json(path)
+
+        message = str(context.exception)
+        self.assertIn("events[0].repeat", message)
+        self.assertIn("'hourly'", message)
+        for period in ("daily", "weekly", "monthly", "quarterly", "yearly"):
+            self.assertIn(period, message)
+
+    def test_non_string_repeat_is_rejected(self):
+        path = self._write_json(
+            [
+                {
+                    "kind": "target",
+                    "target_date": "2026-01-31",
+                    "title": "rent",
+                    "repeat": 1,
+                }
+            ]
+        )
+
+        with self.assertRaises(config_loader.ConfigError) as context:
+            config_loader.load_events_from_json(path)
+
+        self.assertIn("events[0].repeat must be a string", str(context.exception))
+
+    def test_repeat_interval_without_repeat_is_rejected(self):
+        path = self._write_json(
+            [
+                {
+                    "kind": "target",
+                    "target_date": "2026-01-31",
+                    "title": "rent",
+                    "repeat_interval": 2,
+                }
+            ]
+        )
+
+        with self.assertRaises(config_loader.ConfigError) as context:
+            config_loader.load_events_from_json(path)
+
+        self.assertIn(
+            "events[0].repeat_interval requires 'repeat'",
+            str(context.exception),
+        )
+
+    def test_repeat_until_without_repeat_is_rejected(self):
+        path = self._write_json(
+            [
+                {
+                    "kind": "target",
+                    "target_date": "2026-01-31",
+                    "title": "rent",
+                    "repeat_until": "2026-12-31",
+                }
+            ]
+        )
+
+        with self.assertRaises(config_loader.ConfigError) as context:
+            config_loader.load_events_from_json(path)
+
+        self.assertIn(
+            "events[0].repeat_until requires 'repeat'",
+            str(context.exception),
+        )
+
+    def test_invalid_repeat_interval_values_are_rejected(self):
+        for value in (0, -2, True, 1.0, "2"):
+            with self.subTest(value=value):
+                path = self._write_json(
+                    [
+                        {
+                            "kind": "target",
+                            "target_date": "2026-01-31",
+                            "title": "rent",
+                            "repeat": "monthly",
+                            "repeat_interval": value,
+                        }
+                    ]
+                )
+                with self.assertRaises(config_loader.ConfigError) as context:
+                    config_loader.load_events_from_json(path)
+                self.assertIn(
+                    "events[0].repeat_interval must be a positive integer",
+                    str(context.exception),
+                )
+
+    def test_invalid_repeat_until_values_are_rejected(self):
+        cases = [
+            (20261231, "repeat_until must be a string"),
+            ("2026/12/31", "events[0].repeat_until: invalid date"),
+        ]
+        for value, expected in cases:
+            with self.subTest(value=value):
+                path = self._write_json(
+                    [
+                        {
+                            "kind": "target",
+                            "target_date": "2026-01-31",
+                            "title": "rent",
+                            "repeat": "monthly",
+                            "repeat_until": value,
+                        }
+                    ]
+                )
+                with self.assertRaises(config_loader.ConfigError) as context:
+                    config_loader.load_events_from_json(path)
+                self.assertIn(expected, str(context.exception))
+
+    def test_repeat_until_before_anchor_is_rejected(self):
+        cases = [
+            {
+                "kind": "target",
+                "target_date": "2026-01-31",
+                "title": "rent",
+                "repeat": "monthly",
+                "repeat_until": "2026-01-30",
+            },
+            {
+                "kind": "interval",
+                "start_date": "2026-01-01",
+                "num_days": 10,
+                "title": "phone",
+                "repeat": "weekly",
+                "repeat_until": "2026-01-10",
+            },
+        ]
+        for event in cases:
+            with self.subTest(kind=event["kind"]):
+                path = self._write_json([event])
+                with self.assertRaises(config_loader.ConfigError) as context:
+                    config_loader.load_events_from_json(path)
+                message = str(context.exception)
+                self.assertIn("events[0]", message)
+                self.assertIn(
+                    "repeat_until must not be before the first event date",
+                    message,
+                )
+
+    def test_repeat_until_equal_to_anchor_is_allowed(self):
+        path = self._write_json(
+            [
+                {
+                    "kind": "target",
+                    "target_date": "2026-01-31",
+                    "title": "rent",
+                    "repeat": "monthly",
+                    "repeat_until": "2026-01-31",
+                }
+            ]
+        )
+
+        events = config_loader.load_events_from_json(path)
+
+        self.assertEqual(events[0].repeat_until, date(2026, 1, 31))
 
 
 if __name__ == "__main__":

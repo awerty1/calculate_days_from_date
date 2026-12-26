@@ -3,7 +3,7 @@ import textwrap
 
 from colorama import Fore, Style
 
-from domain import EventKind, RemainingStatus
+from .domain import EventKind, RemainingStatus, RepeatPeriod
 
 """ File for functions with MSGs frm main.py """
 
@@ -14,7 +14,6 @@ class MessageFormatter:
         self.sep_gl = "="
         self.sep_m = "-"
         self.newline = "\n"
-        self.sep_count_gl = 68
         self.sep_count_m = 48
         # Event block width (inner content width for the border/description)
         self.block_width = 80
@@ -64,12 +63,21 @@ class MessageFormatter:
         }
 
     def manual_input_warning(self):
-        """Warning about manual data entry"""
+        """Quick-start notice shown before the input mode prompt"""
+        lines = [
+            " CalcDays quick start:",
+            "  M - enter events manually (no config file needed).",
+            "  F - load events from date_calculation.json (or legacy",
+            "      date_calculation.py) in the program/current folder; or pass",
+            "      --config PATH, e.g. --config date_calculation_example.json.",
+            " IMPORTANT: Manual input data is NOT saved to the source file automatically!",
+            " You can optionally save it to a JSON config after manual input.",
+        ]
+        separator = self.sep_gl * max(len(line) for line in lines)
         return (
-            f"{Fore.YELLOW}{self.newline}{self.sep_gl * self.sep_count_gl}{self.newline}"
-            f" IMPORTANT: Manual input data is NOT saved to the source file automatically!{self.newline}"
-            f" You can optionally save it to a JSON config after manual input.{self.newline}"
-            f"{self.sep_gl * self.sep_count_gl}{self.newline}{Style.RESET_ALL}"
+            f"{Fore.YELLOW}{self.newline}{separator}{self.newline}"
+            f"{self.newline.join(lines)}{self.newline}"
+            f"{separator}{self.newline}{Style.RESET_ALL}"
         )
 
     def manual_mode_notice(self):
@@ -161,6 +169,27 @@ class MessageFormatter:
             f"{Fore.RED}Invalid input choice({choice}). Please enter Y or N.{Fore.RESET}"
         )
 
+    def create_template_config_prompt(self, base):
+        """Prompt to create date_calculation.json from the example template"""
+        return (
+            f"{Fore.YELLOW}No date_calculation.json or date_calculation.py found in "
+            f"{base}.{Fore.RESET}{self.newline}"
+            f"Create date_calculation.json from the example template? "
+            f"({Fore.GREEN}Y{Fore.RESET}/{Fore.RED}N{Fore.RESET}, default N): "
+        )
+
+    def config_template_created(self, path):
+        """Message shown after creating a JSON config template"""
+        return (
+            f"{Fore.GREEN}Config template created: {path}{Fore.RESET}"
+            f"{self.newline}"
+            "Edit the events in this file, then start CalcDays again and choose F."
+        )
+
+    def config_create_error(self, error):
+        """Message about a failure to create the JSON config template"""
+        return f"{Fore.RED}Config template error: {error}{Fore.RESET}"
+
     def config_path_prompt(self, default_path):
         """Prompt for the JSON config path to save manual events to"""
         return (
@@ -197,6 +226,56 @@ class MessageFormatter:
     def config_save_error(self, error):
         """Message about a failure to save manual events to a JSON config"""
         return f"{Fore.RED}Config save error: {error}{Fore.RESET}"
+
+    def ics_saved(self, path):
+        """Message shown after events were exported to a new .ics file"""
+        return f"{Fore.GREEN}ICS calendar saved: {path}{Fore.RESET}"
+
+    def ics_overwritten(self, path):
+        """Message shown after an existing .ics file was overwritten"""
+        return (
+            f"{Fore.GREEN}ICS calendar overwritten: {path}{Fore.RESET}"
+        )
+
+    def export_ics_prompt(self):
+        """Prompt to optionally export upcoming events to an .ics calendar"""
+        return (
+            f"Export upcoming events to .ics calendar? "
+            f"({Fore.GREEN}Y{Fore.RESET}/{Fore.RED}N{Fore.RESET}): "
+        )
+
+    def ics_path_prompt(self, default_path):
+        """Prompt for the .ics file path"""
+        return (
+            f"Enter .ics file path (default: {Fore.GREEN}{default_path}{Fore.RESET}, "
+            f"or '{Fore.RED}Q{Fore.RESET}' to skip): "
+        )
+
+    def invalid_ics_path(self, path):
+        """Message about an .ics path with an unsupported extension"""
+        return (
+            f"{Fore.RED}ICS path must use the .ics extension: "
+            f"{Fore.BLUE}{path}{Fore.RESET}"
+        )
+
+    def existing_ics_prompt(self, path):
+        """Prompt for the action when the target .ics file already exists"""
+        return (
+            f"ICS file already exists: {Fore.YELLOW}{path}{Fore.RESET}{self.newline}"
+            f"Overwrite ({Fore.GREEN}O{Fore.RESET}) or cancel "
+            f"('{Fore.RED}Q{Fore.RESET}')? "
+        )
+
+    def invalid_ics_action(self, choice):
+        """Message about an invalid existing-.ics action"""
+        return (
+            f"{Fore.RED}Invalid choice: {Fore.BLUE}{choice}{Fore.RESET}"
+            f"{Fore.RED}. Please enter O or Q.{Fore.RESET}"
+        )
+
+    def invalid_remind_days(self, error):
+        """Message about an invalid --remind-days value"""
+        return f"{Fore.RED}Invalid --remind-days: {error}{Fore.RESET}"
 
     def input_start_date_prompt(self):
         """Prompt for a list of start dates"""
@@ -354,6 +433,39 @@ class MessageFormatter:
         file_msg = msg  # 4 file same msg
         return msg, file_msg
 
+    def repeat_line(self, event):
+        """Return (console_msg, file_msg) describing recurrence, or None."""
+        period = event.repeat
+        if period is None:
+            return None
+
+        if event.repeat_interval == 1:
+            labels = {
+                RepeatPeriod.DAILY: "daily",
+                RepeatPeriod.WEEKLY: "weekly",
+                RepeatPeriod.MONTHLY: "monthly",
+                RepeatPeriod.QUARTERLY: "quarterly",
+                RepeatPeriod.YEARLY: "yearly",
+            }
+            text = labels[period]
+        else:
+            units = {
+                RepeatPeriod.DAILY: ("day", "days"),
+                RepeatPeriod.WEEKLY: ("week", "weeks"),
+                RepeatPeriod.MONTHLY: ("month", "months"),
+                RepeatPeriod.QUARTERLY: ("quarter", "quarters"),
+                RepeatPeriod.YEARLY: ("year", "years"),
+            }
+            _, plural = units[period]
+            text = f"every {event.repeat_interval} {plural}"
+
+        if event.repeat_until is not None:
+            text += f" until {event.repeat_until.isoformat()}"
+        console_msg = (
+            f"{Fore.YELLOW}Repeats: {Fore.GREEN}{text}{Fore.RESET}"
+        )
+        return console_msg, f"Repeats: {text}"
+
     def _description_lines(self, description, width=None):
         """Wrap a description into content lines with preserved line breaks."""
         if not description or not description.strip():
@@ -434,16 +546,18 @@ class MessageFormatter:
         status_console, _ = self._status_messages(result)
 
         if event.kind == EventKind.INTERVAL:
+            occurrence_start = result.occurrence_start_date or event.start_date
             details_console = self.event_details(
                 event.num_days,
-                event.start_date.isoformat(),
+                occurrence_start.isoformat(),
                 result_date,
                 result.days_since_start,
             )
         else:
             details_console, _ = self.target_date_details(result_date)
 
-        return "\n".join([
+        repeat = self.repeat_line(event)
+        lines = [
             self.event_header(
                 display_label,
                 hash_symbols['console']['top'],
@@ -451,10 +565,15 @@ class MessageFormatter:
             ),
             self.event_description(event.description, width=block_width),
             details_console,
+        ]
+        if repeat is not None:
+            lines.append(repeat[0])
+        lines.extend([
             status_console,
             self.payment_reminder(),
             self.event_footer(hash_symbols['console']['bottom']),
         ])
+        return "\n".join(lines)
 
     def file_event_block(self, result, index=None, total=None, width=None):
         """Render the report-file block for a calculated event."""
@@ -466,20 +585,24 @@ class MessageFormatter:
         _, status_file = self._status_messages(result)
 
         if event.kind == EventKind.INTERVAL:
+            occurrence_start = result.occurrence_start_date or event.start_date
             details_file = self.event_details_file(
                 event.num_days,
-                event.start_date.isoformat(),
+                occurrence_start.isoformat(),
                 result_date,
                 result.days_since_start,
             )
         else:
             _, details_file = self.target_date_details(result_date)
 
+        repeat = self.repeat_line(event)
+        repeat_file = f"{repeat[1]}\n" if repeat is not None else ""
         return (
             f"\n{hash_symbols['file']['top']} {label} "
             f"{hash_symbols['file']['top_right']}\n"
             f"{self.description_file(event.description, width=block_width)}\n"
             f"{details_file}"
+            f"{repeat_file}"
             f"{status_file}\n"
             f"{self.payment_reminder()}{self.newline}"
             f"{hash_symbols['file']['bottom']}\n"

@@ -4,7 +4,7 @@ import logging
 import os
 from pathlib import Path
 
-import cli
+from . import cli
 
 
 LOGGER_NAME = "calc_days"

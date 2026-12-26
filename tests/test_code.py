@@ -4,8 +4,8 @@ import unittest
 from datetime import date
 from unittest.mock import patch
 
-import domain
-from input_utils import input_start_date, input_num_days, input_titles, input_descriptions, input_manual
+from calcdays import domain
+from calcdays.input_utils import input_start_date, input_num_days, input_titles, input_descriptions, input_manual
 
 
 class TestInputFunctions(unittest.TestCase):
@@ -59,11 +59,11 @@ class TestInputFunctions(unittest.TestCase):
 
     def test_input_manual(self):
         with patch('builtins.input', return_value='I'), patch(
-            'input_utils.input_start_date', return_value=['2022-01-01']
-        ), patch('input_utils.input_num_days', return_value=[5]), patch(
-            'input_utils.input_titles', return_value=['Title 1']
+            'calcdays.input_utils.input_start_date', return_value=['2022-01-01']
+        ), patch('calcdays.input_utils.input_num_days', return_value=[5]), patch(
+            'calcdays.input_utils.input_titles', return_value=['Title 1']
         ), patch(
-            'input_utils.input_descriptions', return_value=['Test description']
+            'calcdays.input_utils.input_descriptions', return_value=['Test description']
         ):
             with contextlib.redirect_stdout(io.StringIO()):
                 events = input_manual()
@@ -82,33 +82,33 @@ class TestInputFunctions(unittest.TestCase):
 
     def test_input_manual_quit_at_start_date(self):
         with patch('builtins.input', return_value='I'), patch(
-            'input_utils.input_start_date', return_value=None
+            'calcdays.input_utils.input_start_date', return_value=None
         ):
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertIsNone(input_manual())
 
     def test_input_manual_quit_at_num_days(self):
         with patch('builtins.input', return_value='I'), patch(
-            'input_utils.input_start_date', return_value=['2022-01-01']
-        ), patch('input_utils.input_num_days', return_value=None):
+            'calcdays.input_utils.input_start_date', return_value=['2022-01-01']
+        ), patch('calcdays.input_utils.input_num_days', return_value=None):
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertIsNone(input_manual())
 
     def test_input_manual_quit_at_titles(self):
         with patch('builtins.input', return_value='I'), patch(
-            'input_utils.input_start_date', return_value=['2022-01-01']
-        ), patch('input_utils.input_num_days', return_value=[5]), patch(
-            'input_utils.input_titles', return_value=None
+            'calcdays.input_utils.input_start_date', return_value=['2022-01-01']
+        ), patch('calcdays.input_utils.input_num_days', return_value=[5]), patch(
+            'calcdays.input_utils.input_titles', return_value=None
         ):
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertIsNone(input_manual())
 
     def test_input_manual_quit_at_descriptions(self):
         with patch('builtins.input', return_value='I'), patch(
-            'input_utils.input_start_date', return_value=['2022-01-01']
-        ), patch('input_utils.input_num_days', return_value=[5]), patch(
-            'input_utils.input_titles', return_value=['Title 1']
-        ), patch('input_utils.input_descriptions', return_value=None):
+            'calcdays.input_utils.input_start_date', return_value=['2022-01-01']
+        ), patch('calcdays.input_utils.input_num_days', return_value=[5]), patch(
+            'calcdays.input_utils.input_titles', return_value=['Title 1']
+        ), patch('calcdays.input_utils.input_descriptions', return_value=None):
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertIsNone(input_manual())
 

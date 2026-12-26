@@ -5,8 +5,8 @@ from datetime import date
 
 from colorama import Fore, Style
 
-import domain
-from messages import MessageFormatter
+from calcdays import domain
+from calcdays.messages import MessageFormatter
 
 
 # Characterization tests: expected strings (including ANSI codes) are written
@@ -72,10 +72,15 @@ class TestMessageFormatterStaticTexts(unittest.TestCase):
     def test_manual_input_warning(self):
         expected = (
             f"{Fore.YELLOW}\n"
-            "====================================================================\n"
+            "============================================================================\n"
+            " CalcDays quick start:\n"
+            "  M - enter events manually (no config file needed).\n"
+            "  F - load events from date_calculation.json (or legacy\n"
+            "      date_calculation.py) in the program/current folder; or pass\n"
+            "      --config PATH, e.g. --config date_calculation_example.json.\n"
             " IMPORTANT: Manual input data is NOT saved to the source file automatically!\n"
             " You can optionally save it to a JSON config after manual input.\n"
-            "====================================================================\n"
+            "============================================================================\n"
             f"{RESET_ALL}"
         )
         self.assertEqual(self.msg.manual_input_warning(), expected)
@@ -146,6 +151,34 @@ class TestMessageFormatterStaticTexts(unittest.TestCase):
         self.assertEqual(
             self.msg.config_save_error("boom"),
             f"{Fore.RED}Config save error: boom{Fore.RESET}",
+        )
+
+    def test_create_template_config_prompt(self):
+        expected = (
+            f"{Fore.YELLOW}No date_calculation.json or date_calculation.py found in "
+            f"C:/app.{Fore.RESET}\n"
+            f"Create date_calculation.json from the example template? "
+            f"({Fore.GREEN}Y{Fore.RESET}/{Fore.RED}N{Fore.RESET}, default N): "
+        )
+        self.assertEqual(
+            self.msg.create_template_config_prompt("C:/app"), expected
+        )
+
+    def test_config_template_created(self):
+        expected = (
+            f"{Fore.GREEN}Config template created: "
+            f"C:/app/date_calculation.json{Fore.RESET}\n"
+            "Edit the events in this file, then start CalcDays again and choose F."
+        )
+        self.assertEqual(
+            self.msg.config_template_created("C:/app/date_calculation.json"),
+            expected,
+        )
+
+    def test_config_create_error(self):
+        self.assertEqual(
+            self.msg.config_create_error("disk full"),
+            f"{Fore.RED}Config template error: disk full{Fore.RESET}",
         )
 
     def test_invalid_input(self):
@@ -987,6 +1020,177 @@ class TestMessageFormatterBlocks(unittest.TestCase):
             header_line = block.splitlines()[1]
             plain_header = re.sub(r"\x1b\[[0-9;]*m", "", header_line)
             self.assertEqual(len(plain_header), width)
+
+
+class TestMessageFormatterRepeatLine(unittest.TestCase):
+    def setUp(self):
+        self.msg = MessageFormatter()
+
+    def test_non_repeating_event_has_no_repeat_line(self):
+        event = domain.Event.target("rent", "", date(2026, 1, 31))
+        self.assertIsNone(self.msg.repeat_line(event))
+
+    def test_simple_period_labels(self):
+        expected = {
+            domain.RepeatPeriod.DAILY: "daily",
+            domain.RepeatPeriod.WEEKLY: "weekly",
+            domain.RepeatPeriod.MONTHLY: "monthly",
+            domain.RepeatPeriod.QUARTERLY: "quarterly",
+            domain.RepeatPeriod.YEARLY: "yearly",
+        }
+        for period, label in expected.items():
+            with self.subTest(period=period):
+                event = domain.Event.target(
+                    "rent", "", date(2026, 1, 31), repeat=period
+                )
+                console_msg, file_msg = self.msg.repeat_line(event)
+                self.assertEqual(
+                    console_msg,
+                    f"{Fore.YELLOW}Repeats: {Fore.GREEN}{label}{Fore.RESET}",
+                )
+                self.assertEqual(file_msg, f"Repeats: {label}")
+
+    def test_interval_and_until_suffix(self):
+        event = domain.Event.target(
+            "rent",
+            "",
+            date(2026, 1, 31),
+            repeat=domain.RepeatPeriod.QUARTERLY,
+            repeat_interval=2,
+            repeat_until=date(2027, 12, 31),
+        )
+        console_msg, file_msg = self.msg.repeat_line(event)
+
+        self.assertEqual(
+            console_msg,
+            f"{Fore.YELLOW}Repeats: {Fore.GREEN}"
+            f"every 2 quarters until 2027-12-31{Fore.RESET}",
+        )
+        self.assertEqual(
+            file_msg, "Repeats: every 2 quarters until 2027-12-31"
+        )
+
+    def test_repeating_blocks_include_repeat_line(self):
+        event = domain.Event.target(
+            "rent",
+            "Rent",
+            date(2026, 1, 31),
+            repeat=domain.RepeatPeriod.MONTHLY,
+            repeat_until=date(2026, 12, 31),
+        )
+        result = domain.calculate_event(event, date(2026, 3, 1))
+        console_block = self.msg.console_event_block(result)
+        file_block = self.msg.file_event_block(result)
+
+        self.assertEqual(result.target_date, date(2026, 3, 31))
+        console_repeat = (
+            f"{Fore.YELLOW}Repeats: {Fore.GREEN}"
+            f"monthly until 2026-12-31{Fore.RESET}"
+        )
+        self.assertIn(f"\n{console_repeat}\n", console_block)
+        self.assertIn(
+            f"Target date {Fore.RED}2026-03-31{Fore.RESET}\n"
+            f"{console_repeat}\n",
+            console_block,
+        )
+        self.assertIn(
+            "Target date 2026-03-31\n"
+            "Repeats: monthly until 2026-12-31\n",
+            file_block,
+        )
+        self.assertNotIn("\x1b", file_block)
+
+    def test_repeating_interval_block_uses_occurrence_start_date(self):
+        event = domain.Event.interval(
+            "phone",
+            "Phone",
+            date(2026, 1, 1),
+            10,
+            repeat=domain.RepeatPeriod.MONTHLY,
+        )
+        result = domain.calculate_event(event, date(2026, 2, 1))
+        console_block = self.msg.console_event_block(result)
+        file_block = self.msg.file_event_block(result)
+
+        self.assertEqual(result.target_date, date(2026, 2, 11))
+        self.assertIn(
+            f"You selected {Fore.RED}10{Fore.RESET} days from the date "
+            f"{Fore.GREEN}2026-02-01{Fore.RESET}",
+            console_block,
+        )
+        self.assertIn(
+            "You selected 10 days from the date 2026-02-01\n"
+            "Next payment date 2026-02-11, 0 days have passed!\n"
+            "Repeats: monthly\n",
+            file_block,
+        )
+
+    def test_non_repeating_block_has_no_repeat_line(self):
+        event = domain.Event.target("rent", "Rent", date(2026, 3, 31))
+        result = domain.calculate_event(event, date(2026, 3, 1))
+        self.assertNotIn("Repeats:", self.msg.console_event_block(result))
+        self.assertNotIn("Repeats:", self.msg.file_event_block(result))
+
+
+class TestMessageFormatterIcsMessages(unittest.TestCase):
+    def setUp(self):
+        self.msg = MessageFormatter()
+
+    def test_ics_saved_message(self):
+        self.assertEqual(
+            self.msg.ics_saved("reports/calendar.ics"),
+            f"{Fore.GREEN}ICS calendar saved: reports/calendar.ics{Fore.RESET}",
+        )
+
+    def test_ics_overwritten_message(self):
+        self.assertEqual(
+            self.msg.ics_overwritten("reports/calendar.ics"),
+            f"{Fore.GREEN}ICS calendar overwritten: reports/calendar.ics"
+            f"{Fore.RESET}",
+        )
+
+    def test_export_ics_prompt(self):
+        self.assertEqual(
+            self.msg.export_ics_prompt(),
+            f"Export upcoming events to .ics calendar? "
+            f"({Fore.GREEN}Y{Fore.RESET}/{Fore.RED}N{Fore.RESET}): ",
+        )
+
+    def test_ics_path_prompt(self):
+        self.assertEqual(
+            self.msg.ics_path_prompt("app/ics/calendar.ics"),
+            f"Enter .ics file path (default: "
+            f"{Fore.GREEN}app/ics/calendar.ics{Fore.RESET}, "
+            f"or '{Fore.RED}Q{Fore.RESET}' to skip): ",
+        )
+
+    def test_invalid_ics_path(self):
+        self.assertEqual(
+            self.msg.invalid_ics_path("bad.txt"),
+            f"{Fore.RED}ICS path must use the .ics extension: "
+            f"{Fore.BLUE}bad.txt{Fore.RESET}",
+        )
+
+    def test_existing_ics_prompt(self):
+        self.assertEqual(
+            self.msg.existing_ics_prompt("app/ics/calendar.ics"),
+            f"ICS file already exists: {Fore.YELLOW}app/ics/calendar.ics{Fore.RESET}\n"
+            f"Overwrite ({Fore.GREEN}O{Fore.RESET}) or cancel "
+            f"('{Fore.RED}Q{Fore.RESET}')? ",
+        )
+
+    def test_invalid_ics_action(self):
+        self.assertEqual(
+            self.msg.invalid_ics_action("X"),
+            f"{Fore.RED}Invalid choice: {Fore.BLUE}X{Fore.RESET}"
+            f"{Fore.RED}. Please enter O or Q.{Fore.RESET}",
+        )
+
+    def test_invalid_remind_days_message(self):
+        self.assertEqual(
+            self.msg.invalid_remind_days("bad value"),
+            f"{Fore.RED}Invalid --remind-days: bad value{Fore.RESET}",
+        )
 
 
 if __name__ == "__main__":

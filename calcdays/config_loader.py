@@ -6,17 +6,49 @@ import os
 import tempfile
 from pathlib import Path
 
-import domain
+from . import domain
 
 
 INTERVAL_ATTRIBUTES = ("start_dates", "num_days_list", "titles", "descriptions")
 TARGET_ATTRIBUTE = "target_events"
 TARGET_ALLOWED_KEYS = ("target_date", "title", "description")
 
-JSON_INTERVAL_FIELDS = ("kind", "start_date", "num_days", "title", "description")
+REPEAT_FIELDS = ("repeat", "repeat_interval", "repeat_until")
+JSON_INTERVAL_FIELDS = (
+    "kind",
+    "start_date",
+    "num_days",
+    "title",
+    "description",
+    *REPEAT_FIELDS,
+)
 JSON_INTERVAL_REQUIRED = ("start_date", "num_days", "title")
-JSON_TARGET_FIELDS = ("kind", "target_date", "title", "description")
+JSON_TARGET_FIELDS = (
+    "kind",
+    "target_date",
+    "title",
+    "description",
+    *REPEAT_FIELDS,
+)
 JSON_TARGET_REQUIRED = ("target_date", "title")
+
+TEMPLATE_CONFIG_DATA = {
+    "events": [
+        {
+            "kind": "interval",
+            "start_date": "2026-11-12",
+            "num_days": 88,
+            "title": "phone",
+            "description": "Payment for my phone.",
+        },
+        {
+            "kind": "target",
+            "target_date": "2027-01-15",
+            "title": "Meter verification",
+            "description": "Time before meter verification",
+        },
+    ]
+}
 
 
 class ConfigError(Exception):
@@ -118,19 +150,28 @@ def load_events_from_file(path):
 def _event_to_json(event):
     """Convert a domain.Event to the external JSON event object."""
     if event.kind == domain.EventKind.INTERVAL:
-        return {
+        data = {
             "kind": "interval",
             "start_date": event.start_date.isoformat(),
             "num_days": event.num_days,
             "title": event.title,
             "description": event.description,
         }
-    return {
-        "kind": "target",
-        "target_date": event.target_date.isoformat(),
-        "title": event.title,
-        "description": event.description,
-    }
+    else:
+        data = {
+            "kind": "target",
+            "target_date": event.target_date.isoformat(),
+            "title": event.title,
+            "description": event.description,
+        }
+
+    if event.repeat is not None:
+        data["repeat"] = event.repeat.value
+        if event.repeat_interval != 1:
+            data["repeat_interval"] = event.repeat_interval
+        if event.repeat_until is not None:
+            data["repeat_until"] = event.repeat_until.isoformat()
+    return data
 
 
 def events_to_json_data(events):
@@ -155,6 +196,19 @@ def save_events_to_json(path, events, append=False):
     ) + "\n"
     path.parent.mkdir(parents=True, exist_ok=True)
     _write_text_atomic(path, content)
+
+
+def create_template_config(path):
+    """Create a JSON config from the built-in example without overwriting."""
+    path = Path(path)
+    if path.exists():
+        raise ConfigError(f"Config file already exists: {path}")
+    content = json.dumps(
+        TEMPLATE_CONFIG_DATA, ensure_ascii=False, indent=2
+    ) + "\n"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _write_text_atomic(path, content)
+    return path
 
 
 def _write_text_atomic(path, content):
@@ -264,6 +318,54 @@ def _parse_json_date(value, index, field):
         ) from None
 
 
+def _parse_repeat_options(raw_event, index):
+    """Validate optional repeat fields and return Event kwargs."""
+    if "repeat" not in raw_event:
+        for field in ("repeat_interval", "repeat_until"):
+            if field in raw_event:
+                raise ConfigError(
+                    f"events[{index}].{field} requires 'repeat'"
+                )
+        return {}
+
+    repeat_value = raw_event["repeat"]
+    if not isinstance(repeat_value, str):
+        raise ConfigError(f"events[{index}].repeat must be a string")
+    try:
+        repeat = domain.RepeatPeriod(repeat_value)
+    except ValueError:
+        allowed = ", ".join(period.value for period in domain.RepeatPeriod)
+        raise ConfigError(
+            f"events[{index}].repeat must be one of {allowed}, "
+            f"got {repeat_value!r}"
+        ) from None
+
+    repeat_interval = raw_event.get("repeat_interval", 1)
+    if (
+        not isinstance(repeat_interval, int)
+        or isinstance(repeat_interval, bool)
+        or repeat_interval < 1
+    ):
+        raise ConfigError(
+            f"events[{index}].repeat_interval must be a positive integer"
+        )
+
+    repeat_until = None
+    if "repeat_until" in raw_event:
+        repeat_until_str = _validate_json_string(
+            raw_event, index, "repeat_until"
+        )
+        repeat_until = _parse_json_date(
+            repeat_until_str, index, "repeat_until"
+        )
+
+    return {
+        "repeat": repeat,
+        "repeat_interval": repeat_interval,
+        "repeat_until": repeat_until,
+    }
+
+
 def _load_json_interval(raw_event, index):
     _validate_json_fields(
         raw_event, index, JSON_INTERVAL_FIELDS, JSON_INTERVAL_REQUIRED
@@ -279,13 +381,18 @@ def _load_json_interval(raw_event, index):
         raise ConfigError(
             f"events[{index}].num_days must be an integer (not bool)"
         )
+    repeat_options = _parse_repeat_options(raw_event, index)
 
-    return domain.Event.interval(
-        title=title,
-        description=description,
-        start_date=_parse_json_date(start_date_str, index, "start_date"),
-        num_days=num_days,
-    )
+    try:
+        return domain.Event.interval(
+            title=title,
+            description=description,
+            start_date=_parse_json_date(start_date_str, index, "start_date"),
+            num_days=num_days,
+            **repeat_options,
+        )
+    except ValueError as error:
+        raise ConfigError(f"events[{index}]: {error}") from None
 
 
 def _load_json_target(raw_event, index):
@@ -297,12 +404,17 @@ def _load_json_target(raw_event, index):
     description = raw_event.get("description", "")
     if not isinstance(description, str):
         raise ConfigError(f"events[{index}].description must be a string")
+    repeat_options = _parse_repeat_options(raw_event, index)
 
-    return domain.Event.target(
-        title=title,
-        description=description,
-        target_date=_parse_json_date(target_date_str, index, "target_date"),
-    )
+    try:
+        return domain.Event.target(
+            title=title,
+            description=description,
+            target_date=_parse_json_date(target_date_str, index, "target_date"),
+            **repeat_options,
+        )
+    except ValueError as error:
+        raise ConfigError(f"events[{index}]: {error}") from None
 
 
 def load_events_from_py(path):

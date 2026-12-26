@@ -5,8 +5,8 @@ from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
-import domain
-import input_utils
+from calcdays import domain
+from calcdays import input_utils
 
 
 class TestInputStartDate(unittest.TestCase):
@@ -129,14 +129,14 @@ class TestQuitVariants(unittest.TestCase):
 class TestInputManual(unittest.TestCase):
     def test_returns_events_from_entered_lists(self):
         with patch("builtins.input", return_value="I"), patch(
-            "input_utils.input_start_date",
+            "calcdays.input_utils.input_start_date",
             return_value=["2025-01-01", "2025-02-01"],
         ), patch(
-            "input_utils.input_num_days", return_value=[5, 10]
+            "calcdays.input_utils.input_num_days", return_value=[5, 10]
         ), patch(
-            "input_utils.input_titles", return_value=["Title 1", "Title 2"]
+            "calcdays.input_utils.input_titles", return_value=["Title 1", "Title 2"]
         ), patch(
-            "input_utils.input_descriptions", return_value=["Desc 1", "Desc 2"]
+            "calcdays.input_utils.input_descriptions", return_value=["Desc 1", "Desc 2"]
         ):
             with contextlib.redirect_stdout(io.StringIO()):
                 result = input_utils.input_manual()
@@ -151,12 +151,12 @@ class TestInputManual(unittest.TestCase):
 
     def test_returns_target_events_from_entered_lists(self):
         with patch("builtins.input", return_value="T"), patch(
-            "input_utils.input_target_dates",
+            "calcdays.input_utils.input_target_dates",
             return_value=["2027-01-15", "2026-12-31"],
         ), patch(
-            "input_utils.input_titles", return_value=["Meter", "Card"]
+            "calcdays.input_utils.input_titles", return_value=["Meter", "Card"]
         ), patch(
-            "input_utils.input_descriptions",
+            "calcdays.input_utils.input_descriptions",
             return_value=["Meter check", "Card expires"],
         ):
             with contextlib.redirect_stdout(io.StringIO()):
@@ -175,16 +175,16 @@ class TestInputManual(unittest.TestCase):
         for quit_step in steps:
             with self.subTest(quit_step=quit_step):
                 with patch("builtins.input", return_value="I"), patch(
-                    "input_utils.input_start_date",
+                    "calcdays.input_utils.input_start_date",
                     return_value=None if quit_step == "start_date" else ["2025-01-01"],
                 ), patch(
-                    "input_utils.input_num_days",
+                    "calcdays.input_utils.input_num_days",
                     return_value=None if quit_step == "num_days" else [5],
                 ), patch(
-                    "input_utils.input_titles",
+                    "calcdays.input_utils.input_titles",
                     return_value=None if quit_step == "titles" else ["Title 1"],
                 ), patch(
-                    "input_utils.input_descriptions",
+                    "calcdays.input_utils.input_descriptions",
                     return_value=None if quit_step == "descriptions" else ["Desc 1"],
                 ):
                     with contextlib.redirect_stdout(io.StringIO()):
@@ -195,13 +195,13 @@ class TestInputManual(unittest.TestCase):
         for quit_step in steps:
             with self.subTest(quit_step=quit_step):
                 with patch("builtins.input", return_value="T"), patch(
-                    "input_utils.input_target_dates",
+                    "calcdays.input_utils.input_target_dates",
                     return_value=None if quit_step == "target_dates" else ["2027-01-15"],
                 ), patch(
-                    "input_utils.input_titles",
+                    "calcdays.input_utils.input_titles",
                     return_value=None if quit_step == "titles" else ["Meter"],
                 ), patch(
-                    "input_utils.input_descriptions",
+                    "calcdays.input_utils.input_descriptions",
                     return_value=None if quit_step == "descriptions" else ["Meter check"],
                 ):
                     with contextlib.redirect_stdout(io.StringIO()):
@@ -219,10 +219,10 @@ class TestInputManual(unittest.TestCase):
     def test_invalid_kind_reprompts_then_accepts_choice(self):
         output = io.StringIO()
         with patch("builtins.input", side_effect=["xY", "i"]), patch(
-            "input_utils.input_start_date", return_value=["2025-01-01"]
-        ), patch("input_utils.input_num_days", return_value=[5]), patch(
-            "input_utils.input_titles", return_value=["Title 1"]
-        ), patch("input_utils.input_descriptions", return_value=["Desc 1"]):
+            "calcdays.input_utils.input_start_date", return_value=["2025-01-01"]
+        ), patch("calcdays.input_utils.input_num_days", return_value=[5]), patch(
+            "calcdays.input_utils.input_titles", return_value=["Title 1"]
+        ), patch("calcdays.input_utils.input_descriptions", return_value=["Desc 1"]):
             with contextlib.redirect_stdout(output):
                 result = input_utils.input_manual()
 
@@ -247,16 +247,16 @@ class TestInputManual(unittest.TestCase):
         # The loop then repeats all four prompts and returns a single event.
         output = io.StringIO()
         with patch("builtins.input", return_value="I"), patch(
-            "input_utils.input_start_date",
+            "calcdays.input_utils.input_start_date",
             side_effect=[["2025-01-01", "2025-01-02"], ["2025-01-01"]],
         ), patch(
-            "input_utils.input_num_days",
+            "calcdays.input_utils.input_num_days",
             side_effect=[[5], [5]],
         ), patch(
-            "input_utils.input_titles",
+            "calcdays.input_utils.input_titles",
             side_effect=[["Title 1"], ["Title 1"]],
         ), patch(
-            "input_utils.input_descriptions",
+            "calcdays.input_utils.input_descriptions",
             side_effect=[["Desc 1"], ["Desc 1"]],
         ):
             with contextlib.redirect_stdout(output):
@@ -278,13 +278,13 @@ class TestInputManual(unittest.TestCase):
     def test_target_length_mismatch_reprompts_then_returns_events(self):
         output = io.StringIO()
         with patch("builtins.input", return_value="T"), patch(
-            "input_utils.input_target_dates",
+            "calcdays.input_utils.input_target_dates",
             side_effect=[["2027-01-15", "2026-12-31"], ["2027-01-15"]],
         ), patch(
-            "input_utils.input_titles",
+            "calcdays.input_utils.input_titles",
             side_effect=[["Meter"], ["Meter"]],
         ), patch(
-            "input_utils.input_descriptions",
+            "calcdays.input_utils.input_descriptions",
             side_effect=[["Meter check"], ["Meter check"]],
         ):
             with contextlib.redirect_stdout(output):
@@ -348,6 +348,34 @@ class TestManualConfigSavePrompts(unittest.TestCase):
         self.assertIn("Invalid input choice(xY). Please enter Y or N.", output.getvalue())
         self.assertIn("Invalid input choice(yes).", output.getvalue())
 
+    def test_create_template_choice_accepts_y_n_and_empty_defaults_to_n(self):
+        with patch("builtins.input", side_effect=["y"]):
+            self.assertEqual(
+                input_utils.input_create_template_config("C:/app"), "Y"
+            )
+        with patch("builtins.input", side_effect=[" N "]):
+            self.assertEqual(
+                input_utils.input_create_template_config("C:/app"), "N"
+            )
+        with patch("builtins.input", side_effect=[""]):
+            self.assertEqual(
+                input_utils.input_create_template_config("C:/app"), "N"
+            )
+
+    def test_create_template_choice_reprompts_invalid_preserving_case(self):
+        output = io.StringIO()
+        with patch("builtins.input", side_effect=["xY", "yes", " Y "]):
+            with contextlib.redirect_stdout(output):
+                result = input_utils.input_create_template_config("C:/app")
+
+        self.assertEqual(result, "Y")
+        printed = output.getvalue()
+        self.assertEqual(
+            printed.count("Invalid input choice("), 2
+        )
+        self.assertIn("Invalid input choice(xY). Please enter Y or N.", printed)
+        self.assertIn("Invalid input choice(yes).", printed)
+
     def test_config_path_empty_uses_default_and_q_skips(self):
         default_path = "C:/app/date_calculation.json"
         with patch("builtins.input", return_value=""):
@@ -410,6 +438,102 @@ class TestManualConfigSavePrompts(unittest.TestCase):
                     input_utils.input_existing_config_action("config.json"),
                     expected,
                 )
+
+
+class TestIcsExportPrompts(unittest.TestCase):
+    def test_export_choice_accepts_y_n_and_empty_defaults_to_n(self):
+        with patch("builtins.input", side_effect=["y"]):
+            self.assertEqual(input_utils.input_export_ics(), "Y")
+        with patch("builtins.input", side_effect=[" N "]):
+            self.assertEqual(input_utils.input_export_ics(), "N")
+        with patch("builtins.input", side_effect=[""]):
+            self.assertEqual(input_utils.input_export_ics(), "N")
+
+    def test_export_choice_reprompts_invalid(self):
+        output = io.StringIO()
+        with patch("builtins.input", side_effect=["maybe", " Y "]):
+            with contextlib.redirect_stdout(output):
+                result = input_utils.input_export_ics()
+
+        self.assertEqual(result, "Y")
+        self.assertIn("Invalid input choice(maybe).", output.getvalue())
+
+    def test_ics_path_empty_uses_default_and_q_skips(self):
+        default_path = Path("app") / "ics" / "calendar.ics"
+        with patch("builtins.input", return_value=""):
+            self.assertEqual(
+                input_utils.input_ics_path(default_path),
+                default_path,
+            )
+        with patch("builtins.input", return_value=" q "):
+            self.assertIsNone(input_utils.input_ics_path(default_path))
+        with patch("builtins.input", return_value="custom.ics"):
+            self.assertEqual(
+                input_utils.input_ics_path(default_path),
+                default_path.parent / "custom.ics",
+            )
+
+    def test_ics_path_without_suffix_or_directory_gets_ics_filename(self):
+        default_path = Path("app") / "ics" / "calendar.ics"
+        default_dir = default_path.parent
+        with patch("builtins.input", return_value="calendar"):
+            self.assertEqual(
+                input_utils.input_ics_path(default_path),
+                default_dir / "calendar.ics",
+            )
+        with patch("builtins.input", return_value="reports/"):
+            self.assertEqual(
+                input_utils.input_ics_path(default_path),
+                default_dir / "reports" / "calendar.ics",
+            )
+        with patch("builtins.input", return_value="."):
+            self.assertEqual(
+                input_utils.input_ics_path(default_path),
+                default_dir / "calendar.ics",
+            )
+
+    def test_ics_path_accepts_absolute_path(self):
+        default_path = Path("app") / "ics" / "calendar.ics"
+        absolute = Path("absolute").resolve() / "other.ics"
+        with patch("builtins.input", return_value=str(absolute)):
+            self.assertEqual(
+                input_utils.input_ics_path(default_path),
+                absolute,
+            )
+
+    def test_ics_path_rejects_non_ics_suffix_and_reprompts(self):
+        default_path = Path("app") / "ics" / "calendar.ics"
+        default_dir = default_path.parent
+        output = io.StringIO()
+        with patch(
+            "builtins.input", side_effect=["foo.json", "foo.txt", "ok.ICS"]
+        ):
+            with contextlib.redirect_stdout(output):
+                result = input_utils.input_ics_path(default_path)
+
+        self.assertEqual(result, default_dir / "ok.ICS")
+        printed = output.getvalue()
+        self.assertEqual(
+            printed.count("ICS path must use the .ics extension:"), 2
+        )
+        self.assertIn(str(default_dir / "foo.json"), printed)
+        self.assertIn(str(default_dir / "foo.txt"), printed)
+
+    def test_existing_ics_action_reprompts_and_returns_choice(self):
+        output = io.StringIO()
+        with patch("builtins.input", side_effect=["x", "o"]):
+            with contextlib.redirect_stdout(output):
+                result = input_utils.input_existing_ics_action(
+                    "calendar.ics"
+                )
+
+        self.assertEqual(result, "O")
+        self.assertIn("Invalid choice:", output.getvalue())
+        self.assertIn("Please enter O or Q.", output.getvalue())
+        with patch("builtins.input", return_value=" q "):
+            self.assertEqual(
+                input_utils.input_existing_ics_action("calendar.ics"), "Q"
+            )
 
 
 if __name__ == "__main__":

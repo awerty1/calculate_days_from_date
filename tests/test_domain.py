@@ -1,7 +1,7 @@
 import unittest
 from datetime import date, timedelta
 
-import domain
+from calcdays import domain
 
 
 class TestParseDate(unittest.TestCase):
@@ -333,6 +333,291 @@ class TestCalculateEvents(unittest.TestCase):
             [result.days_since_start for result in results],
             [5, None, None],
         )
+
+
+class TestRepeatValidation(unittest.TestCase):
+    def test_factories_store_repeat_fields(self):
+        until = date(2027, 12, 31)
+        interval = domain.Event.interval(
+            "phone",
+            "Phone",
+            date(2026, 11, 12),
+            88,
+            repeat=domain.RepeatPeriod.QUARTERLY,
+            repeat_interval=2,
+            repeat_until=until,
+        )
+        target = domain.Event.target(
+            "rent",
+            "Rent",
+            date(2026, 1, 31),
+            repeat=domain.RepeatPeriod.MONTHLY,
+        )
+
+        self.assertEqual(interval.repeat, domain.RepeatPeriod.QUARTERLY)
+        self.assertEqual(interval.repeat_interval, 2)
+        self.assertEqual(interval.repeat_until, until)
+        self.assertEqual(target.repeat, domain.RepeatPeriod.MONTHLY)
+        self.assertEqual(target.repeat_interval, 1)
+        self.assertIsNone(target.repeat_until)
+
+    def test_repeat_must_be_enum(self):
+        with self.assertRaises(ValueError):
+            domain.Event.target(
+                "rent", "", date(2026, 1, 31), repeat="monthly"
+            )
+
+    def test_repeat_interval_must_be_positive_integer(self):
+        for value in (0, -1, True, 1.5, "2"):
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    domain.Event.target(
+                        "rent",
+                        "",
+                        date(2026, 1, 31),
+                        repeat=domain.RepeatPeriod.MONTHLY,
+                        repeat_interval=value,
+                    )
+
+    def test_repeat_options_require_repeat(self):
+        with self.assertRaises(ValueError):
+            domain.Event.target(
+                "rent", "", date(2026, 1, 31), repeat_interval=2
+            )
+        with self.assertRaises(ValueError):
+            domain.Event.target(
+                "rent",
+                "",
+                date(2026, 1, 31),
+                repeat_until=date(2026, 12, 31),
+            )
+
+    def test_repeat_until_must_be_date_not_before_anchor(self):
+        with self.assertRaises(ValueError):
+            domain.Event.target(
+                "rent",
+                "",
+                date(2026, 1, 31),
+                repeat=domain.RepeatPeriod.MONTHLY,
+                repeat_until="2026-12-31",
+            )
+        with self.assertRaises(ValueError):
+            domain.Event.target(
+                "rent",
+                "",
+                date(2026, 1, 31),
+                repeat=domain.RepeatPeriod.MONTHLY,
+                repeat_until=date(2026, 1, 30),
+            )
+        with self.assertRaises(ValueError):
+            domain.Event.interval(
+                "phone",
+                "",
+                date(2026, 1, 1),
+                10,
+                repeat=domain.RepeatPeriod.MONTHLY,
+                repeat_until=date(2026, 1, 10),
+            )
+
+    def test_repeat_until_equal_to_anchor_is_allowed(self):
+        event = domain.Event.target(
+            "rent",
+            "",
+            date(2026, 1, 31),
+            repeat=domain.RepeatPeriod.MONTHLY,
+            repeat_until=date(2026, 1, 31),
+        )
+        result = domain.calculate_event(event, date(2026, 6, 15))
+        self.assertEqual(result.target_date, date(2026, 1, 31))
+        self.assertEqual(result.status, domain.RemainingStatus.PASSED)
+
+
+class TestAddMonths(unittest.TestCase):
+    def test_month_end_clamping_and_anchor_preservation(self):
+        self.assertEqual(
+            domain.add_months(date(2026, 1, 31), 1), date(2026, 2, 28)
+        )
+        self.assertEqual(
+            domain.add_months(date(2026, 1, 31), 2), date(2026, 3, 31)
+        )
+        self.assertEqual(
+            domain.add_months(date(2026, 1, 31), 3), date(2026, 4, 30)
+        )
+
+    def test_leap_year_clamping(self):
+        self.assertEqual(
+            domain.add_months(date(2024, 1, 31), 1), date(2024, 2, 29)
+        )
+        self.assertEqual(
+            domain.add_months(date(2024, 2, 29), 12), date(2025, 2, 28)
+        )
+        self.assertEqual(
+            domain.add_months(date(2024, 2, 29), 48), date(2028, 2, 29)
+        )
+
+    def test_overflow_raises_date_overflow_error(self):
+        with self.assertRaises(domain.DateOverflowError):
+            domain.add_months(date(9999, 12, 31), 1)
+
+
+class TestCalculateRepeatingEvent(unittest.TestCase):
+    def _target(self, target_date, repeat, interval=1, until=None):
+        return domain.Event.target(
+            "rent",
+            "Rent",
+            target_date,
+            repeat=repeat,
+            repeat_interval=interval,
+            repeat_until=until,
+        )
+
+    def test_daily_with_interval(self):
+        event = self._target(
+            date(2026, 1, 1), domain.RepeatPeriod.DAILY, interval=2
+        )
+        result = domain.calculate_event(event, date(2026, 1, 2))
+        self.assertEqual(result.target_date, date(2026, 1, 3))
+        self.assertEqual(result.days_until, 1)
+        self.assertEqual(result.occurrence_index, 1)
+        self.assertEqual(result.event, event)
+
+        today_result = domain.calculate_event(event, date(2026, 1, 3))
+        self.assertEqual(today_result.target_date, date(2026, 1, 3))
+        self.assertEqual(today_result.status, domain.RemainingStatus.SOON)
+
+    def test_weekly_with_interval(self):
+        event = self._target(
+            date(2026, 1, 1), domain.RepeatPeriod.WEEKLY, interval=2
+        )
+        result = domain.calculate_event(event, date(2026, 1, 2))
+        self.assertEqual(result.target_date, date(2026, 1, 15))
+        self.assertEqual(result.days_until, 13)
+
+    def test_monthly_keeps_original_day_anchor(self):
+        event = self._target(date(2026, 1, 31), domain.RepeatPeriod.MONTHLY)
+
+        cases = [
+            (date(2026, 2, 1), date(2026, 2, 28)),
+            (date(2026, 2, 28), date(2026, 2, 28)),
+            (date(2026, 3, 1), date(2026, 3, 31)),
+            (date(2026, 4, 1), date(2026, 4, 30)),
+            (date(2026, 5, 1), date(2026, 5, 31)),
+        ]
+        for today, expected in cases:
+            with self.subTest(today=today):
+                result = domain.calculate_event(event, today)
+                self.assertEqual(result.target_date, expected)
+
+    def test_quarterly_keeps_original_day_anchor(self):
+        event = self._target(date(2026, 1, 31), domain.RepeatPeriod.QUARTERLY)
+
+        self.assertEqual(
+            domain.calculate_event(event, date(2026, 2, 1)).target_date,
+            date(2026, 4, 30),
+        )
+        self.assertEqual(
+            domain.calculate_event(event, date(2026, 5, 1)).target_date,
+            date(2026, 7, 31),
+        )
+        self.assertEqual(
+            domain.calculate_event(event, date(2026, 11, 1)).target_date,
+            date(2027, 1, 31),
+        )
+
+    def test_yearly_handles_leap_day(self):
+        event = self._target(date(2024, 2, 29), domain.RepeatPeriod.YEARLY)
+
+        self.assertEqual(
+            domain.calculate_event(event, date(2025, 2, 1)).target_date,
+            date(2025, 2, 28),
+        )
+        self.assertEqual(
+            domain.calculate_event(event, date(2028, 1, 1)).target_date,
+            date(2028, 2, 29),
+        )
+
+    def test_repeat_until_is_inclusive(self):
+        event = self._target(
+            date(2026, 1, 31),
+            domain.RepeatPeriod.MONTHLY,
+            until=date(2026, 3, 15),
+        )
+
+        before = domain.calculate_event(event, date(2026, 2, 1))
+        self.assertEqual(before.target_date, date(2026, 2, 28))
+
+        last_allowed = domain.calculate_event(event, date(2026, 2, 28))
+        self.assertEqual(last_allowed.target_date, date(2026, 2, 28))
+        self.assertEqual(last_allowed.days_until, 0)
+
+        after_until = domain.calculate_event(event, date(2026, 3, 1))
+        self.assertEqual(after_until.target_date, date(2026, 2, 28))
+        self.assertEqual(after_until.days_until, -1)
+        self.assertEqual(after_until.status, domain.RemainingStatus.PASSED)
+
+    def test_repeat_until_in_past_returns_last_occurrence_as_passed(self):
+        event = self._target(
+            date(2026, 1, 31),
+            domain.RepeatPeriod.MONTHLY,
+            until=date(2026, 3, 15),
+        )
+        result = domain.calculate_event(event, date(2026, 4, 1))
+
+        self.assertEqual(result.target_date, date(2026, 2, 28))
+        self.assertEqual(result.days_until, -32)
+        self.assertEqual(result.status, domain.RemainingStatus.PASSED)
+
+    def test_before_first_occurrence_uses_anchor(self):
+        event = self._target(
+            date(2026, 1, 31),
+            domain.RepeatPeriod.MONTHLY,
+            until=date(2026, 12, 31),
+        )
+        result = domain.calculate_event(event, date(2026, 1, 1))
+
+        self.assertEqual(result.target_date, date(2026, 1, 31))
+        self.assertEqual(result.occurrence_index, 0)
+        self.assertEqual(result.days_until, 30)
+
+    def test_repeating_interval_uses_occurrence_start_date(self):
+        event = domain.Event.interval(
+            "phone",
+            "Phone",
+            date(2026, 1, 1),
+            10,
+            repeat=domain.RepeatPeriod.MONTHLY,
+        )
+        result = domain.calculate_event(event, date(2026, 2, 5))
+
+        self.assertEqual(result.target_date, date(2026, 2, 11))
+        self.assertEqual(result.occurrence_start_date, date(2026, 2, 1))
+        self.assertEqual(result.days_since_start, 4)
+        self.assertEqual(result.days_until, 6)
+        self.assertEqual(result.occurrence_index, 1)
+        self.assertEqual(result.event, event)
+
+    def test_repeating_interval_respects_repeat_until(self):
+        event = domain.Event.interval(
+            "phone",
+            "Phone",
+            date(2026, 1, 1),
+            10,
+            repeat=domain.RepeatPeriod.MONTHLY,
+            repeat_until=date(2026, 2, 10),
+        )
+        result = domain.calculate_event(event, date(2026, 3, 1))
+
+        self.assertEqual(result.target_date, date(2026, 1, 11))
+        self.assertEqual(result.occurrence_start_date, date(2026, 1, 1))
+        self.assertEqual(result.status, domain.RemainingStatus.PASSED)
+
+    def test_remove_repeat_keeps_one_time_behavior(self):
+        event = domain.Event.target("rent", "Rent", date(2026, 1, 31))
+        result = domain.calculate_event(event, date(2026, 6, 15))
+
+        self.assertEqual(result.target_date, date(2026, 1, 31))
+        self.assertEqual(result.occurrence_index, 0)
+        self.assertEqual(result.status, domain.RemainingStatus.PASSED)
 
 
 if __name__ == "__main__":
