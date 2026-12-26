@@ -40,11 +40,11 @@ CLI-аргументы (`cli.py`): `--config PATH` (`.json` или legacy `.py`)
 
 ## Стек и зависимости
 
-- Python 3.13 (виртуальное окружение `.venv/`).
-- Runtime: `colorama==0.4.6` (цветной вывод, `init(autoreset=True)` в `main.py`).
-- Сборка: `pyinstaller==6.15.0` (+ `altgraph`, `packaging`, `pefile`, `pyinstaller-hooks-contrib`, `pywin32-ctypes`, `setuptools`).
-- Тесты: стандартный `unittest` + `unittest.mock` (pytest не используется).
-- `requirements.txt` сохранён в кодировке UTF-16 LE (с BOM) и CRLF — учитывайте это при редактировании/чтении.
+- Python 3.13 (виртуальное окружение `.venv/`), минимально требуется Python 3.11 (`logging.getLevelNamesMapping`).
+- Runtime: `colorama==0.4.6` (цветной вывод, `init(autoreset=True)` в `main.py`); `requirements.txt`.
+- Сборка: `pyinstaller==6.15.0` (+ `altgraph`, `packaging`, `pefile`, `pyinstaller-hooks-contrib`, `setuptools`; `pywin32-ctypes` только для Windows) — `requirements-build.txt`.
+- Тесты: стандартный `unittest` + `unittest.mock` (pytest не используется). CI — GitHub Actions (`.github/workflows/tests.yml`) на `ubuntu-latest`, `windows-latest` и `macos-latest` с Python 3.13.
+- `requirements.txt` и `requirements-build.txt` — UTF-8; проект кроссплатформенный (Windows/Linux/macOS), Windows-специфичных API в коде нет. `CalcDays.spec` собирает `dist/CalcDays.exe` на Windows и `dist/CalcDays` на Linux/macOS (PyInstaller не умеет кросс-компиляцию).
 
 ## Структура
 
@@ -63,8 +63,11 @@ CLI-аргументы (`cli.py`): `--config PATH` (`.json` или legacy `.py`)
 | `date_calculation_example.json` | Пример JSON-конфига (interval + target) для режима `F`; в репозитории и в `datas` spec. |
 | `date_calculation_example.py` | Legacy Python-пример для режима `F`; хранится в репозитории. |
 | `tests/` | Юнит- и характеризационные тесты (`unittest`): домен, сообщения, ввод, файлы, логирование, конфиги, CLI, сквозной `main()`. |
-| `CalcDays.spec` | Конфигурация PyInstaller (one-file exe `dist/CalcDays.exe`): `hiddenimports` и примеры в `datas`; личные конфиги не вшиваются. В git отслеживается (`.gitignore`: `*.spec` + `!CalcDays.spec`). |
-| `Readme.md` | Пользовательская документация, форматы конфигов, примеры вывода, TODO-список. |
+| `CalcDays.spec` | Конфигурация PyInstaller (one-file exe `dist/CalcDays.exe` на Windows, `dist/CalcDays` на Linux/macOS): `hiddenimports` и примеры в `datas`; личные конфиги не вшиваются. В git отслеживается (`.gitignore`: `*.spec` + `!CalcDays.spec`). |
+| `requirements.txt` | Runtime-зависимости (UTF-8): только `colorama`. |
+| `requirements-build.txt` | Зависимости сборки (UTF-8): `-r requirements.txt` + PyInstaller и его зависимости (`pywin32-ctypes` под маркером `sys_platform == "win32"`). |
+| `.github/workflows/tests.yml` | CI GitHub Actions: тесты на `ubuntu-latest`, `windows-latest` и `macos-latest` (Python 3.13) при push в `main`/`feature`, PR в `main` и вручную (`workflow_dispatch`). |
+| `Readme.md` | Пользовательская документация, установка/запуск на Windows и Linux/macOS, форматы конфигов, примеры вывода, тесты/сборка/CI, TODO-список. |
 | `refactor.txt` | Черновик/заметки, в `.gitignore`. |
 
 ## Слои и зависимости
@@ -97,9 +100,12 @@ CLI-аргументы (`cli.py`): `--config PATH` (`.json` или legacy `.py`)
 
 ## Команды
 
-Из корня репозитория (Windows):
+Из корня репозитория (Windows / PowerShell):
 
 ```powershell
+# Установка runtime-зависимостей
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+
 # Справка
 .venv\Scripts\python.exe main.py --help
 
@@ -112,12 +118,24 @@ CLI-аргументы (`cli.py`): `--config PATH` (`.json` или legacy `.py`)
 .venv\Scripts\python.exe -m unittest discover -s tests -v
 
 # Сборка exe
-.venv\Scripts\pyinstaller.exe CalcDays.spec
+.venv\Scripts\python.exe -m pip install -r requirements-build.txt
+.venv\Scripts\python.exe -m PyInstaller CalcDays.spec
+```
+
+Linux/macOS (bash, с активированным `.venv`):
+
+```bash
+python -m pip install -r requirements.txt
+python main.py --help
+python -m unittest discover -s tests -v
+python -m pip install -r requirements-build.txt
+python -m PyInstaller CalcDays.spec
 ```
 
 - Запускайте тесты именно из корня проекта: тестовые модули импортируют `domain`, `messages` и другие модули проекта напрямую.
 - `python -m unittest discover -s tests -t .` не сработает — в `tests/` нет `__init__.py`.
-- После сборки появляются `build/` и `dist/`; `dist/CalcDays.exe` — готовый бинарник.
+- После сборки появляются `build/` и `dist/`; `dist/CalcDays.exe` (Windows) или `dist/CalcDays`
+  (Linux/macOS) — готовый бинарник; сборка выполняется на целевой ОС.
 - `date_calculation_example.json`/`.py` — примеры для `--config`; по умолчанию без аргументов
   ищутся `date_calculation.json`, затем `date_calculation.py`.
 
@@ -193,7 +211,10 @@ CLI-аргументы (`cli.py`): `--config PATH` (`.json` или legacy `.py`)
 - При добавлении нового модуля, который импортируется в рантайме, добавьте его в `hiddenimports` в `CalcDays.spec`.
 - Не коммитьте личные `date_calculation.py`, `date_calculation.json`, а также `Dates_from_history/`,
   `logs/`, `refactor.txt`, `.venv/`, `build/`, `dist/` (исключение — отслеживаемый `CalcDays.spec`).
-- Новые файлы сохраняйте в UTF-8 (в проекте есть исключения: `requirements.txt` в UTF-16 LE).
+- Все текстовые файлы, включая `requirements*.txt`, сохраняйте в UTF-8 (LF; git `core.autocrlf`
+  может делать CRLF в рабочем дереве Windows).
+- Код и тесты должны оставаться кроссплатформенными: пути — через `pathlib`/`os.path`, не
+  завязываться на `os.linesep`/`\r\n` и Windows-пути; изменения проверяются CI на Ubuntu, Windows и macOS.
 
 ## Подводные камни
 
