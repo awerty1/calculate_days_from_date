@@ -4,6 +4,7 @@ This module intentionally contains no printing, no colorama, no file I/O and
 no user input. Presentation and CLI concerns live in other modules.
 """
 
+import calendar
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from enum import Enum
@@ -50,6 +51,16 @@ class EventKind(Enum):
     TARGET = "target"
 
 
+class RepeatPeriod(Enum):
+    """Supported recurrence periods for repeating events."""
+
+    DAILY = "daily"
+    WEEKLY = "weekly"
+    MONTHLY = "monthly"
+    QUARTERLY = "quarterly"
+    YEARLY = "yearly"
+
+
 @dataclass(frozen=True)
 class Event:
     """An event defined either by start_date + num_days or by target_date."""
@@ -60,6 +71,9 @@ class Event:
     start_date: date | None = None
     num_days: int | None = None
     target_date: date | None = None
+    repeat: RepeatPeriod | None = None
+    repeat_interval: int = 1
+    repeat_until: date | None = None
 
     def __post_init__(self):
         if self.kind == EventKind.INTERVAL:
@@ -83,8 +97,51 @@ class Event:
         else:
             raise ValueError(f"Unknown event kind: {self.kind!r}")
 
+        if self.repeat is not None and not isinstance(self.repeat, RepeatPeriod):
+            raise ValueError("repeat must be a RepeatPeriod or None")
+        if (
+            not isinstance(self.repeat_interval, int)
+            or isinstance(self.repeat_interval, bool)
+            or self.repeat_interval < 1
+        ):
+            raise ValueError("repeat_interval must be a positive integer")
+
+        if self.repeat is None:
+            if self.repeat_interval != 1:
+                raise ValueError("repeat_interval requires repeat")
+            if self.repeat_until is not None:
+                raise ValueError("repeat_until requires repeat")
+        elif self.repeat_until is not None:
+            if not isinstance(self.repeat_until, date) or isinstance(
+                self.repeat_until, datetime
+            ):
+                raise ValueError("repeat_until must be a date")
+            try:
+                anchor = self._anchor_date()
+            except OverflowError:
+                raise DateOverflowError(self.start_date) from None
+            if self.repeat_until < anchor:
+                raise ValueError(
+                    "repeat_until must not be before the first event date"
+                )
+
+    def _anchor_date(self):
+        """Return the first target date (payment/event date)."""
+        if self.kind == EventKind.INTERVAL:
+            return self.start_date + timedelta(days=self.num_days)
+        return self.target_date
+
     @classmethod
-    def interval(cls, title, description, start_date, num_days):
+    def interval(
+        cls,
+        title,
+        description,
+        start_date,
+        num_days,
+        repeat=None,
+        repeat_interval=1,
+        repeat_until=None,
+    ):
         """Create an event whose target date is start_date + num_days."""
         return cls(
             kind=EventKind.INTERVAL,
@@ -92,16 +149,30 @@ class Event:
             description=description,
             start_date=start_date,
             num_days=num_days,
+            repeat=repeat,
+            repeat_interval=repeat_interval,
+            repeat_until=repeat_until,
         )
 
     @classmethod
-    def target(cls, title, description, target_date):
+    def target(
+        cls,
+        title,
+        description,
+        target_date,
+        repeat=None,
+        repeat_interval=1,
+        repeat_until=None,
+    ):
         """Create an event whose target date is given explicitly."""
         return cls(
             kind=EventKind.TARGET,
             title=title,
             description=description,
             target_date=target_date,
+            repeat=repeat,
+            repeat_interval=repeat_interval,
+            repeat_until=repeat_until,
         )
 
 
@@ -114,6 +185,8 @@ class EventResult:
     days_since_start: int | None
     days_until: int
     status: RemainingStatus
+    occurrence_index: int = 0
+    occurrence_start_date: date | None = None
 
 
 def parse_date(value: str) -> date:
@@ -161,16 +234,145 @@ def classify_remaining(days_until: int) -> RemainingStatus:
     return RemainingStatus.LONG
 
 
+_REPEAT_MONTHS = {
+    RepeatPeriod.MONTHLY: 1,
+    RepeatPeriod.QUARTERLY: 3,
+    RepeatPeriod.YEARLY: 12,
+}
+_REPEAT_DAYS = {
+    RepeatPeriod.DAILY: 1,
+    RepeatPeriod.WEEKLY: 7,
+}
+
+
+def first_target_date(event: Event) -> date:
+    """Return the first (anchor) target date of an event."""
+    if event.kind == EventKind.INTERVAL:
+        return add_days(event.start_date, event.num_days)
+    return event.target_date
+
+
+def add_months(anchor: date, months: int) -> date:
+    """Add months to anchor, clamping the day to the target month length.
+
+    The calculation always starts from the original anchor day, so a monthly
+    series anchored on the 31st yields Jan 31, Feb 28, Mar 31, ... rather
+    than drifting to the 28th.
+    """
+    if months == 0:
+        return anchor
+    total_months = (anchor.year - 1) * 12 + (anchor.month - 1) + months
+    new_year, zero_based_month = divmod(total_months, 12)
+    new_year += 1
+    if new_year < 1 or new_year > 9999:
+        raise DateOverflowError(anchor)
+    new_month = zero_based_month + 1
+    last_day = calendar.monthrange(new_year, new_month)[1]
+    return date(new_year, new_month, min(anchor.day, last_day))
+
+
+def _occurrence_date(anchor, period, repeat_interval, index):
+    """Return the target date of occurrence ``index`` (0-based)."""
+    steps = index * repeat_interval
+    if period in _REPEAT_DAYS:
+        return add_days(anchor, steps * _REPEAT_DAYS[period])
+    if period in _REPEAT_MONTHS:
+        return add_months(anchor, steps * _REPEAT_MONTHS[period])
+    raise ValueError(f"Unsupported repeat period: {period!r}")
+
+
+def _index_at_or_after(anchor, period, repeat_interval, target):
+    """Return the first occurrence index whose date is >= target."""
+    if anchor >= target:
+        return 0
+    if period in _REPEAT_DAYS:
+        step_days = _REPEAT_DAYS[period] * repeat_interval
+        index = (target - anchor).days // step_days
+    else:
+        months_per_step = _REPEAT_MONTHS[period] * repeat_interval
+        months_diff = (
+            (target.year - anchor.year) * 12
+            + (target.month - anchor.month)
+        )
+        index = max(0, months_diff // months_per_step)
+    occurrence = _occurrence_date(anchor, period, repeat_interval, index)
+    while occurrence < target:
+        index += 1
+        occurrence = _occurrence_date(anchor, period, repeat_interval, index)
+    return index
+
+
+def _last_index_at_or_before(anchor, period, repeat_interval, limit):
+    """Return the last occurrence index whose date is <= limit."""
+    if period in _REPEAT_DAYS:
+        step_days = _REPEAT_DAYS[period] * repeat_interval
+        index = (limit - anchor).days // step_days
+    else:
+        months_per_step = _REPEAT_MONTHS[period] * repeat_interval
+        months_diff = (
+            (limit.year - anchor.year) * 12
+            + (limit.month - anchor.month)
+        )
+        index = max(0, months_diff // months_per_step)
+    occurrence = _occurrence_date(anchor, period, repeat_interval, index)
+    while occurrence > limit and index > 0:
+        index -= 1
+        occurrence = _occurrence_date(anchor, period, repeat_interval, index)
+    return index
+
+
+def _select_occurrence(event: Event, today: date):
+    """Return (target_date, occurrence_index) for a repeating event.
+
+    Pick the nearest occurrence on/after today, or, when repeat_until has
+    already ended the series, the last occurrence allowed by repeat_until.
+    """
+    anchor = first_target_date(event)
+    if event.repeat_until is not None and event.repeat_until < today:
+        index = _last_index_at_or_before(
+            anchor, event.repeat, event.repeat_interval, event.repeat_until
+        )
+        occurrence = _occurrence_date(
+            anchor, event.repeat, event.repeat_interval, index
+        )
+        return occurrence, index
+
+    index = _index_at_or_after(
+        anchor, event.repeat, event.repeat_interval, today
+    )
+    occurrence = _occurrence_date(
+        anchor, event.repeat, event.repeat_interval, index
+    )
+    if event.repeat_until is not None and occurrence > event.repeat_until:
+        index = _last_index_at_or_before(
+            anchor, event.repeat, event.repeat_interval, event.repeat_until
+        )
+        occurrence = _occurrence_date(
+            anchor, event.repeat, event.repeat_interval, index
+        )
+    return occurrence, index
+
+
 def calculate_event(event: Event, today: date) -> EventResult:
     """Calculate the target date and day counters for a single event."""
-    if event.kind == EventKind.INTERVAL:
+    occurrence_index = 0
+    if event.repeat is not None:
+        target_date, occurrence_index = _select_occurrence(event, today)
+    elif event.kind == EventKind.INTERVAL:
         target_date = add_days(event.start_date, event.num_days)
-        days_since_start = days_since(event.start_date, today)
-        days_until_target = days_until(target_date, today)
     else:
         target_date = event.target_date
+
+    if event.kind == EventKind.INTERVAL:
+        if event.repeat is not None:
+            occurrence_start_date = add_days(target_date, -event.num_days)
+        else:
+            occurrence_start_date = event.start_date
+        days_since_start = days_since(occurrence_start_date, today)
+    else:
+        occurrence_start_date = None
         days_since_start = None
-        days_until_target = days_until(event.target_date, today)
+    days_until_target = days_until(target_date, today)
 
     return EventResult(
         event=event,
@@ -178,6 +380,8 @@ def calculate_event(event: Event, today: date) -> EventResult:
         days_since_start=days_since_start,
         days_until=days_until_target,
         status=classify_remaining(days_until_target),
+        occurrence_index=occurrence_index,
+        occurrence_start_date=occurrence_start_date,
     )
 
 

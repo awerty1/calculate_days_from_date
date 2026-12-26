@@ -3,7 +3,7 @@ import textwrap
 
 from colorama import Fore, Style
 
-from .domain import EventKind, RemainingStatus
+from .domain import EventKind, RemainingStatus, RepeatPeriod
 
 """ File for functions with MSGs frm main.py """
 
@@ -354,6 +354,39 @@ class MessageFormatter:
         file_msg = msg  # 4 file same msg
         return msg, file_msg
 
+    def repeat_line(self, event):
+        """Return (console_msg, file_msg) describing recurrence, or None."""
+        period = event.repeat
+        if period is None:
+            return None
+
+        if event.repeat_interval == 1:
+            labels = {
+                RepeatPeriod.DAILY: "daily",
+                RepeatPeriod.WEEKLY: "weekly",
+                RepeatPeriod.MONTHLY: "monthly",
+                RepeatPeriod.QUARTERLY: "quarterly",
+                RepeatPeriod.YEARLY: "yearly",
+            }
+            text = labels[period]
+        else:
+            units = {
+                RepeatPeriod.DAILY: ("day", "days"),
+                RepeatPeriod.WEEKLY: ("week", "weeks"),
+                RepeatPeriod.MONTHLY: ("month", "months"),
+                RepeatPeriod.QUARTERLY: ("quarter", "quarters"),
+                RepeatPeriod.YEARLY: ("year", "years"),
+            }
+            _, plural = units[period]
+            text = f"every {event.repeat_interval} {plural}"
+
+        if event.repeat_until is not None:
+            text += f" until {event.repeat_until.isoformat()}"
+        console_msg = (
+            f"{Fore.YELLOW}Repeats: {Fore.GREEN}{text}{Fore.RESET}"
+        )
+        return console_msg, f"Repeats: {text}"
+
     def _description_lines(self, description, width=None):
         """Wrap a description into content lines with preserved line breaks."""
         if not description or not description.strip():
@@ -434,16 +467,18 @@ class MessageFormatter:
         status_console, _ = self._status_messages(result)
 
         if event.kind == EventKind.INTERVAL:
+            occurrence_start = result.occurrence_start_date or event.start_date
             details_console = self.event_details(
                 event.num_days,
-                event.start_date.isoformat(),
+                occurrence_start.isoformat(),
                 result_date,
                 result.days_since_start,
             )
         else:
             details_console, _ = self.target_date_details(result_date)
 
-        return "\n".join([
+        repeat = self.repeat_line(event)
+        lines = [
             self.event_header(
                 display_label,
                 hash_symbols['console']['top'],
@@ -451,10 +486,15 @@ class MessageFormatter:
             ),
             self.event_description(event.description, width=block_width),
             details_console,
+        ]
+        if repeat is not None:
+            lines.append(repeat[0])
+        lines.extend([
             status_console,
             self.payment_reminder(),
             self.event_footer(hash_symbols['console']['bottom']),
         ])
+        return "\n".join(lines)
 
     def file_event_block(self, result, index=None, total=None, width=None):
         """Render the report-file block for a calculated event."""
@@ -466,20 +506,24 @@ class MessageFormatter:
         _, status_file = self._status_messages(result)
 
         if event.kind == EventKind.INTERVAL:
+            occurrence_start = result.occurrence_start_date or event.start_date
             details_file = self.event_details_file(
                 event.num_days,
-                event.start_date.isoformat(),
+                occurrence_start.isoformat(),
                 result_date,
                 result.days_since_start,
             )
         else:
             _, details_file = self.target_date_details(result_date)
 
+        repeat = self.repeat_line(event)
+        repeat_file = f"{repeat[1]}\n" if repeat is not None else ""
         return (
             f"\n{hash_symbols['file']['top']} {label} "
             f"{hash_symbols['file']['top_right']}\n"
             f"{self.description_file(event.description, width=block_width)}\n"
             f"{details_file}"
+            f"{repeat_file}"
             f"{status_file}\n"
             f"{self.payment_reminder()}{self.newline}"
             f"{hash_symbols['file']['bottom']}\n"

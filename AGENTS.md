@@ -10,6 +10,16 @@
 - `TARGET` (`kind: "target"`) — явная целевая дата (`target_date`) без даты старта и числа дней;
   показывает, сколько дней осталось до даты или прошло после неё.
 
+Оба вида событий в JSON могут быть повторяющимися (необязательные поля `repeat`:
+`daily`/`weekly`/`monthly`/`quarterly`/`yearly`, `repeat_interval` — положительное целое, по умолчанию 1,
+`repeat_until` — последняя допустимая дата включительно). Без `repeat` событие одноразовое, а
+`repeat_interval`/`repeat_until` без `repeat` запрещены. Якорь — дата платежа/целевая дата
+(`interval`: `start_date + num_days`); итерации считаются от исходного якоря (31.01 → 28.02 → 31.03,
+29.02 в високосные годы сохраняется), для `interval` дата старта итерации = дата платежа − `num_days`.
+В отчёте показывается ближайшая дата сегодня/в будущем (или последняя допустимая прошедшая, если
+`repeat_until` уже прошёл) и строка `Repeats: ...`. Legacy `.py` и ручной ввод повторений не
+поддерживают (только JSON).
+
 Если событий в отчёте больше одного, заголовок каждого блока в консоли и файле содержит номер
 `[N/M] title` (например `################################# [1/2] phone #################################`);
 номер жёлтый только в консоли, в файл ANSI-цвета не пишутся. Для одиночного события номер не выводится.
@@ -57,8 +67,8 @@ CLI-аргументы (`calcdays/cli.py`): `--config PATH` (`.json` или lega
 | `calcdays/__main__.py` | Точка входа `python -m calcdays` → `cli.run()`. |
 | `calcdays/main.py` | Тонкий CLI: `select_mode`, `collect_events`, `maybe_save_manual_config`, `render_and_save`, `main(today=None, config_path=None, history_dir=None)` → `(exit_code, wait_for_enter)`, `run_cli(...)`. Без расчётов, цветов и длинных шаблонов. |
 | `calcdays/cli.py` | `argparse` (`--config`, `--history-dir`), `default_app_dir`/`default_history_dir` (`sys.frozen` → папка exe; иначе корень проекта при запуске из checkout или текущая папка для установленного пакета; история по умолчанию — `<app_dir>/Dates_from_history`), `find_default_config` (JSON → legacy `.py` → `ConfigError`), `parse_args`, `run` (лениво импортирует `.main`, чтобы избежать цикла). |
-| `calcdays/domain.py` | Чистое ядро: `Event` (`EventKind.INTERVAL`/`TARGET`, фабрики `Event.interval`/`Event.target`), `EventResult`, `RemainingStatus`, исключения, `parse_date`, `add_days`, `days_since`, `days_until`, `classify_remaining`, `calculate_event(s)`. Без I/O и цветов. |
-| `calcdays/config_loader.py` | `load_events_from_module(module)`, `load_events_from_json(path)`, `load_events_from_py(path)`, `load_events_from_file(path)` (выбор `.json`/legacy `.py` по расширению), `events_to_json_data(events)`, `save_events_to_json(path, events, append=False)` (атомарная запись UTF-8, при `append` валидирует существующий JSON) и `ConfigError`: JSON-схема `events` (`kind` interval/target), legacy-списки и `target_events`, проверка атрибутов/ключей/типов/длин, сборка `domain.Event`. Без печати, `colorama` и жёсткого импорта `date_calculation.py`. |
+| `calcdays/domain.py` | Чистое ядро: `Event` (`EventKind.INTERVAL`/`TARGET`, `RepeatPeriod`, фабрики `Event.interval`/`Event.target`), `EventResult` (включая `occurrence_index`/`occurrence_start_date`), `RemainingStatus`, исключения, `parse_date`, `add_days`, `add_months`, `days_since`, `days_until`, `classify_remaining`, `calculate_event(s)`; расчёт повторений от исходного якоря (ближайшая актуальная итерация или последняя при прошедшем `repeat_until`). Без I/O и цветов. |
+| `calcdays/config_loader.py` | `load_events_from_module(module)`, `load_events_from_json(path)`, `load_events_from_py(path)`, `load_events_from_file(path)` (выбор `.json`/legacy `.py` по расширению), `events_to_json_data(events)`, `save_events_to_json(path, events, append=False)` (атомарная запись UTF-8, при `append` валидирует существующий JSON) и `ConfigError`: JSON-схема `events` (`kind` interval/target + необязательные `repeat`/`repeat_interval`/`repeat_until`), legacy-списки и `target_events`, проверка атрибутов/ключей/типов/длин/повторений, сборка `domain.Event`. Без печати, `colorama` и жёсткого импорта `date_calculation.py`. |
 | `calcdays/input_utils.py` | Ручной ввод (циклы без рекурсии): `input_start_date`, `input_target_dates`, `input_num_days`, `input_titles`, `input_descriptions`, `input_manual` (выбор `I`/`T`/`Q`) → `list[domain.Event] | None`; промпты сохранения `input_save_manual_config` (`Y`/`N`, пусто = `N`), `input_config_path` (пусто = путь по умолчанию, `Q` = отмена; без расширения добавляется `.json`, иное расширение отклоняется с переспросом), `input_existing_config_action` (`A`/`O`/`Q`). Без `colorama`. |
 | `calcdays/messages.py` | Класс `MessageFormatter`: все тексты/форматирование (цвета, разделители, `#`-заголовки), блоки события `console_event_block`, `file_event_block`, `file_report`. |
 | `calcdays/file_utils.py` | `create_output_filename(today, base_dir='Dates_from_history')` — создаёт каталог и возвращает свободный путь `output_<date>[_N].txt`; `write_report(filename, content)` — атомарная запись UTF-8 через временный файл. |
@@ -82,7 +92,9 @@ CLI-аргументы (`calcdays/cli.py`): `--config PATH` (`.json` или lega
 
 - `calcdays/domain.py` — нижний слой: не импортирует другие модули проекта, не печатает, не читает ввод/файлы,
   не использует `colorama`; валидирует инварианты `Event` в `__post_init__`.
-- `calcdays/messages.py` — только тексты и форматирование; зависит от `domain` и `colorama`; не выполняет
+- `calcdays/messages.py` — только тексты и форматирование; зависит от `domain` и `colorama`;
+  `repeat_line(event)` возвращает `(console_msg, file_msg)` для строки `Repeats: ...` или `None`
+  для одноразовых событий; не выполняет
   расчётов и файлового I/O. `console_event_block(result, index=None, total=None, width=None)` и
   `file_event_block(result, index=None, total=None, width=None)` добавляют префикс `[index/total]`
   только при `total > 1`; `width` (по умолчанию ширина по своему заголовку) задаёт общую ширину
@@ -244,9 +256,15 @@ python -m PyInstaller calcdays.spec
   переключения на `.py`. Явный `--config` читается по расширению (`.json` или `.py`), ошибки
   схемы/JSON/типов/дат дают `ConfigError` или `InvalidDateError` без traceback.
 - JSON строгий: корень — объект только с `events`; у события обязателен `kind` (`interval`/`target`);
-  неизвестные/отсутствующие поля, неверные типы, `num_days` как `bool` и неверные даты отклоняются
-  с указанием индекса события и поля. Legacy `.py` загружается по пути через `importlib`, ошибки
-  выполнения оборачиваются в `ConfigError`; неверные даты legacy-списков дают `InvalidDateError`.
+  неизвестные/отсутствующие поля, неверные типы, `num_days` как `bool`, неверные даты и неверные
+  поля повторений (`repeat` не из списка, `repeat_interval` не положительное целое,
+  `repeat_until` раньше первого события или без `repeat`) отклоняются с указанием индекса события и
+  поля. Legacy `.py` загружается по пути через `importlib`, ошибки выполнения оборачиваются в
+  `ConfigError`; неверные даты legacy-списков дают `InvalidDateError`; повторений в legacy нет.
+- У повторяющихся событий `EventResult.event` остаётся исходным событием, `target_date` — выбранная
+  итерация, `occurrence_index` — её 0-based индекс, `occurrence_start_date` — дата старта итерации
+  для `interval` (для `target` — `None`). `repeat_until` включительно; если серия закончилась до
+  сегодня, берётся последняя итерация со статусом `PASSED`.
 - `file_utils.create_output_filename` требует `today` и сам файл не создаёт; `write_report` пишет
   атомарно через временный файл в том же каталоге. При ошибках конфига/даты/переполнения/записи отчёт
   не остаётся частично записанным.

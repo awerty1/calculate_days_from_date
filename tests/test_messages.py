@@ -989,5 +989,115 @@ class TestMessageFormatterBlocks(unittest.TestCase):
             self.assertEqual(len(plain_header), width)
 
 
+class TestMessageFormatterRepeatLine(unittest.TestCase):
+    def setUp(self):
+        self.msg = MessageFormatter()
+
+    def test_non_repeating_event_has_no_repeat_line(self):
+        event = domain.Event.target("rent", "", date(2026, 1, 31))
+        self.assertIsNone(self.msg.repeat_line(event))
+
+    def test_simple_period_labels(self):
+        expected = {
+            domain.RepeatPeriod.DAILY: "daily",
+            domain.RepeatPeriod.WEEKLY: "weekly",
+            domain.RepeatPeriod.MONTHLY: "monthly",
+            domain.RepeatPeriod.QUARTERLY: "quarterly",
+            domain.RepeatPeriod.YEARLY: "yearly",
+        }
+        for period, label in expected.items():
+            with self.subTest(period=period):
+                event = domain.Event.target(
+                    "rent", "", date(2026, 1, 31), repeat=period
+                )
+                console_msg, file_msg = self.msg.repeat_line(event)
+                self.assertEqual(
+                    console_msg,
+                    f"{Fore.YELLOW}Repeats: {Fore.GREEN}{label}{Fore.RESET}",
+                )
+                self.assertEqual(file_msg, f"Repeats: {label}")
+
+    def test_interval_and_until_suffix(self):
+        event = domain.Event.target(
+            "rent",
+            "",
+            date(2026, 1, 31),
+            repeat=domain.RepeatPeriod.QUARTERLY,
+            repeat_interval=2,
+            repeat_until=date(2027, 12, 31),
+        )
+        console_msg, file_msg = self.msg.repeat_line(event)
+
+        self.assertEqual(
+            console_msg,
+            f"{Fore.YELLOW}Repeats: {Fore.GREEN}"
+            f"every 2 quarters until 2027-12-31{Fore.RESET}",
+        )
+        self.assertEqual(
+            file_msg, "Repeats: every 2 quarters until 2027-12-31"
+        )
+
+    def test_repeating_blocks_include_repeat_line(self):
+        event = domain.Event.target(
+            "rent",
+            "Rent",
+            date(2026, 1, 31),
+            repeat=domain.RepeatPeriod.MONTHLY,
+            repeat_until=date(2026, 12, 31),
+        )
+        result = domain.calculate_event(event, date(2026, 3, 1))
+        console_block = self.msg.console_event_block(result)
+        file_block = self.msg.file_event_block(result)
+
+        self.assertEqual(result.target_date, date(2026, 3, 31))
+        console_repeat = (
+            f"{Fore.YELLOW}Repeats: {Fore.GREEN}"
+            f"monthly until 2026-12-31{Fore.RESET}"
+        )
+        self.assertIn(f"\n{console_repeat}\n", console_block)
+        self.assertIn(
+            f"Target date {Fore.RED}2026-03-31{Fore.RESET}\n"
+            f"{console_repeat}\n",
+            console_block,
+        )
+        self.assertIn(
+            "Target date 2026-03-31\n"
+            "Repeats: monthly until 2026-12-31\n",
+            file_block,
+        )
+        self.assertNotIn("\x1b", file_block)
+
+    def test_repeating_interval_block_uses_occurrence_start_date(self):
+        event = domain.Event.interval(
+            "phone",
+            "Phone",
+            date(2026, 1, 1),
+            10,
+            repeat=domain.RepeatPeriod.MONTHLY,
+        )
+        result = domain.calculate_event(event, date(2026, 2, 1))
+        console_block = self.msg.console_event_block(result)
+        file_block = self.msg.file_event_block(result)
+
+        self.assertEqual(result.target_date, date(2026, 2, 11))
+        self.assertIn(
+            f"You selected {Fore.RED}10{Fore.RESET} days from the date "
+            f"{Fore.GREEN}2026-02-01{Fore.RESET}",
+            console_block,
+        )
+        self.assertIn(
+            "You selected 10 days from the date 2026-02-01\n"
+            "Next payment date 2026-02-11, 0 days have passed!\n"
+            "Repeats: monthly\n",
+            file_block,
+        )
+
+    def test_non_repeating_block_has_no_repeat_line(self):
+        event = domain.Event.target("rent", "Rent", date(2026, 3, 31))
+        result = domain.calculate_event(event, date(2026, 3, 1))
+        self.assertNotIn("Repeats:", self.msg.console_event_block(result))
+        self.assertNotIn("Repeats:", self.msg.file_event_block(result))
+
+
 if __name__ == "__main__":
     unittest.main()

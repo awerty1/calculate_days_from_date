@@ -146,6 +146,39 @@ Rules:
 - Dates must use the strict `YYYY-MM-DD` format. Unknown fields, missing required fields and wrong
   types are reported as config errors with the event index and field name.
 
+#### Repeating events
+
+Both `interval` and `target` events accept optional recurrence fields:
+
+```json
+{
+  "kind": "target",
+  "target_date": "2026-01-31",
+  "title": "rent",
+  "description": "Monthly rent payment.",
+  "repeat": "monthly",
+  "repeat_interval": 1,
+  "repeat_until": "2027-12-31"
+}
+```
+
+- `repeat` — recurrence period: `daily`, `weekly`, `monthly`, `quarterly` or `yearly`.
+- `repeat_interval` — optional positive integer, default `1` (for example, `"repeat": "monthly",
+  "repeat_interval": 2` means every 2 months).
+- `repeat_until` — optional last allowed target date (inclusive).
+- Events without `repeat` are one-time events; `repeat_interval`/`repeat_until` without `repeat` are
+  rejected by config validation.
+- The recurrence anchor is the payment date for `interval` events (`start_date + num_days`) or the
+  target date for `target` events. For `interval` events each occurrence's start date is
+  `occurrence date − num_days`.
+- Occurrences are calculated from the original anchor, so month-end dates do not drift:
+  `2026-01-31` with `monthly` gives `2026-01-31`, `2026-02-28`, `2026-03-31`, `2026-04-30`, etc.
+  Leap days are clamped in non-leap years (`2024-02-29` → `2025-02-28` → `2028-02-29`).
+- The report shows the nearest occurrence on or after today (or the last occurrence if
+  `repeat_until` has already passed, as a passed event) and a `Repeats: ...` line.
+- Repeating events are configured in JSON only; manual input and the legacy `.py` format create
+  one-time events.
+
 ### Legacy Python config
 
 The legacy Python format is still supported (`date_calculation_example.py`):
@@ -171,6 +204,7 @@ Rules:
 - `target_events` is optional: a list of dicts with required `target_date`, `title` and optional
   `description`.
 - Interval events are reported first, followed by target events.
+- The legacy format does not support repeating events (use the JSON config for repeats).
 
 ### Saving manual input to JSON
 
