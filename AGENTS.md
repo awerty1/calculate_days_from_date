@@ -11,8 +11,11 @@
   показывает, сколько дней осталось до даты или прошло после неё.
 
 Если событий в отчёте больше одного, заголовок каждого блока в консоли и файле содержит номер
-`[N/M] title` (например `####################### [1/2] phone #######################`); номер
-жёлтый только в консоли, в файл ANSI-цвета не пишутся. Для одиночного события номер не выводится.
+`[N/M] title` (например `################################# [1/2] phone #################################`);
+номер жёлтый только в консоли, в файл ANSI-цвета не пишутся. Для одиночного события номер не выводится.
+Все блоки одного отчёта имеют общую ширину: базовая — 80 символов, при длинном заголовке
+расширяется по самому длинному `[N/M] title` (не менее 3 `#` с каждой стороны). Заголовки событий
+обрезаются по краям (`strip`).
 
 Программа печатает отформатированный отчёт в консоль и сохраняет его в текстовый файл в
 `<base_dir>/YYYY-MM-DD/output_YYYY-MM-DD[_N].txt`. По умолчанию `<base_dir>` —
@@ -69,9 +72,15 @@ CLI-аргументы (`cli.py`): `--config PATH` (`.json` или legacy `.py`)
 - `domain.py` — нижний слой: не импортирует другие модули проекта, не печатает, не читает ввод/файлы,
   не использует `colorama`; валидирует инварианты `Event` в `__post_init__`.
 - `messages.py` — только тексты и форматирование; зависит от `domain` и `colorama`; не выполняет
-  расчётов и файлового I/O. `console_event_block(result, index=None, total=None)` и
-  `file_event_block(result, index=None, total=None)` добавляют префикс `[index/total]` только при
-  `total > 1`; `file_report(results)` нумерует все блоки сам.
+  расчётов и файлового I/O. `console_event_block(result, index=None, total=None, width=None)` и
+  `file_event_block(result, index=None, total=None, width=None)` добавляют префикс `[index/total]`
+  только при `total > 1`; `width` (по умолчанию ширина по своему заголовку) задаёт общую ширину
+  блока; `file_report(results, width=None)` нумерует все блоки сам и по умолчанию берёт
+  `report_block_width(results)` (максимум из 80 и длины самого длинного `[N/M] title` + 8).
+  Описание в консоли (`event_description`) и файле (`description_file`) форматируется одинаково:
+  `Description: ` на первой строке, продолжение с отступом 13 пробелов, явные `\n` сохраняются,
+  предложения (`[.!?]` + пробел) начинаются с новой строки, длинные строки переносятся по словам
+  на ширину `block_width - 13` (`textwrap`, без разрыва слов/дефисов); пустое описание — `NONE`.
 - `config_loader.py` — чтение/валидация JSON и legacy `.py`, возвращает `list[domain.Event]`, а также
   сериализация/атомарная запись JSON (`events_to_json_data`, `save_events_to_json`);
   зависит от `domain`; не печатает и не импортирует `colorama`/`date_calculation.py`.
@@ -140,11 +149,13 @@ CLI-аргументы (`cli.py`): `--config PATH` (`.json` или legacy `.py`)
    и необязательный `target_events`. `ConfigError`/`InvalidDateError` печатаются через
    `MessageFormatter` и завершают сценарий без traceback.
 4. `render_and_save(events, today, msg, history_dir=None)`: `domain.calculate_events(events, today)` →
-   `msg.file_report(results)` (рендер до записи; нумерует блоки `[N/M]`) → база отчётов `history_dir` или
-   `cli.default_history_dir()` (`<app_dir>/Dates_from_history`) →
+   `block_width = msg.report_block_width(results)` → `msg.file_report(results, width=block_width)`
+   (рендер до записи; нумерует блоки `[N/M]`; описания переносятся по ширине блока) → база отчётов
+   `history_dir` или `cli.default_history_dir()` (`<app_dir>/Dates_from_history`) →
    `file_utils.create_output_filename(today, base_dir=...)` →
    `file_utils.write_report(name, content)` → запись в лог пути отчёта → печать
-   `msg.console_event_block(result, index=index, total=len(results))` для каждого результата.
+   `msg.console_event_block(result, index=index, total=len(results), width=block_width)` для каждого
+   результата.
    `main()` возвращает `(exit_code, wait_for_enter)`: успешный отчёт — `(0, True)`, успешный отчёт
    с ошибкой сохранения ручного конфига — `(1, True)`,
    выход по `Q` — `(0, False)`, ошибки `ConfigError`/`InvalidDateError`/`DateOverflowError`/`OSError`

@@ -2,7 +2,9 @@ import contextlib
 import io
 import json
 import os
+import re
 import tempfile
+import textwrap
 import unittest
 from datetime import date
 from pathlib import Path
@@ -54,40 +56,83 @@ def notice_text():
     )
 
 
-def console_hash_top():
-    return STYLED_HASH * 23 + RESET_ALL
+BLOCK_WIDTH = 80
 
 
-def console_hash_bottom(title):
-    return STYLED_HASH * 46 + "#" * (len(title) + 2) + RESET_ALL
+def hash_parts(title):
+    hash_count = BLOCK_WIDTH - len(title) - 2
+    left = hash_count // 2
+    right = hash_count - left
+    return left, right
 
 
-def file_hash_top():
-    return "#" * 23
+def console_hash_top(title):
+    left, right = hash_parts(title)
+    return (
+        STYLED_HASH * left + RESET_ALL,
+        STYLED_HASH * right + RESET_ALL,
+    )
 
 
-def file_hash_bottom(title):
-    return "#" * 46 + "#" * (len(title) + 2)
+def console_hash_bottom():
+    return STYLED_HASH * BLOCK_WIDTH + RESET_ALL
+
+
+def file_hash_top(title):
+    left, right = hash_parts(title)
+    return "#" * left, "#" * right
+
+
+def file_hash_bottom():
+    return "#" * BLOCK_WIDTH
+
+
+def _description_lines(text):
+    if not text or not text.strip():
+        return []
+    available = BLOCK_WIDTH - len("Description: ")
+    lines = []
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            if lines and lines[-1] != "":
+                lines.append("")
+            continue
+        for sentence in re.split(r"(?<=[.!?])\s+", line):
+            sentence = sentence.strip()
+            if sentence:
+                lines.extend(
+                    textwrap.wrap(
+                        sentence,
+                        width=available,
+                        break_long_words=False,
+                        break_on_hyphens=False,
+                    )
+                )
+    while lines and lines[-1] == "":
+        lines.pop()
+    return lines
 
 
 def console_description(text):
-    if not text:
+    lines = _description_lines(text)
+    if not lines:
         return f"{YELLOW}Description: NONE{RESET}"
-    sentences = []
-    current = []
-    for index, char in enumerate(text):
-        current.append(char)
-        if char == "." and (index == len(text) - 1 or text[index + 1] == " "):
-            sentences.append("".join(current).strip())
-            current = []
-    if current:
-        sentences.append("".join(current).strip())
-    if not sentences:
-        return f"{YELLOW}Description: NONE{RESET}"
-    result = f"{YELLOW}Description: {RESET}{sentences[0]}"
+    result = f"{YELLOW}Description: {RESET}{lines[0]}"
     indent = " " * len("Description: ")
-    for sentence in sentences[1:]:
-        result += f"\n{indent}{sentence}"
+    for line in lines[1:]:
+        result += f"\n{indent}{line}" if line else "\n"
+    return result
+
+
+def file_description(text):
+    lines = _description_lines(text)
+    if not lines:
+        return "Description: NONE"
+    result = f"Description: {lines[0]}"
+    indent = " " * len("Description: ")
+    for line in lines[1:]:
+        result += f"\n{indent}{line}" if line else "\n"
     return result
 
 
@@ -145,11 +190,12 @@ def expected_console_event(
     index=None,
     total=None,
 ):
-    top = console_hash_top()
-    bottom = console_hash_bottom(event_label(title, index, total))
+    plain_label = event_label(title, index, total)
+    left, right = console_hash_top(plain_label)
+    bottom = console_hash_bottom()
     label = console_event_label(title, index, total)
     return (
-        f"\n{top} {label} {top}\n"
+        f"\n{left} {label} {right}\n"
         f"{console_description(description)}\n"
         f"{console_details(num_day, start_date, target_date, days_passed)}\n"
         f"{status_console}\n"
@@ -169,12 +215,12 @@ def expected_file_event(
     index=None,
     total=None,
 ):
-    top = file_hash_top()
     label = event_label(title, index, total)
-    bottom = file_hash_bottom(label)
+    left, right = file_hash_top(label)
+    bottom = file_hash_bottom()
     return (
-        f"\n{top} {label} {top}\n"
-        f"Description: {description}\n"
+        f"\n{left} {label} {right}\n"
+        f"{file_description(description)}\n"
         f"You selected {num_day} days from the date {start_date}\n"
         f"Next payment date {target_date}, {days_passed} days have passed!\n"
         f"{status_file}\n"
@@ -191,11 +237,12 @@ def expected_console_target_event(
     index=None,
     total=None,
 ):
-    top = console_hash_top()
-    bottom = console_hash_bottom(event_label(title, index, total))
+    plain_label = event_label(title, index, total)
+    left, right = console_hash_top(plain_label)
+    bottom = console_hash_bottom()
     label = console_event_label(title, index, total)
     return (
-        f"\n{top} {label} {top}\n"
+        f"\n{left} {label} {right}\n"
         f"{console_description(description)}\n"
         f"Target date {RED}{target_date}{RESET}\n"
         f"{status_console}\n"
@@ -212,12 +259,12 @@ def expected_file_target_event(
     index=None,
     total=None,
 ):
-    top = file_hash_top()
     label = event_label(title, index, total)
-    bottom = file_hash_bottom(label)
+    left, right = file_hash_top(label)
+    bottom = file_hash_bottom()
     return (
-        f"\n{top} {label} {top}\n"
-        f"Description: {description}\n"
+        f"\n{left} {label} {right}\n"
+        f"{file_description(description)}\n"
         f"Target date {target_date}\n"
         f"{status_file}\n"
         f"{REMINDER}\n"

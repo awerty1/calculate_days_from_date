@@ -71,14 +71,19 @@ def maybe_save_manual_config(events, msg):
 def render_and_save(events, today, msg, history_dir=None):
     """Calculate results, write the report file and print console blocks."""
     results = domain.calculate_events(events, today)
-    content = msg.file_report(results)
+    block_width = msg.report_block_width(results)
+    content = msg.file_report(results, width=block_width)
     base_dir = cli.default_history_dir() if history_dir is None else history_dir
     output_filename = file_utils.create_output_filename(today, base_dir=base_dir)
     file_utils.write_report(output_filename, content)
     logging_config.get_logger().info("Report saved: %s", output_filename)
     total = len(results)
     for index, result in enumerate(results, start=1):
-        print(msg.console_event_block(result, index=index, total=total))
+        print(
+            msg.console_event_block(
+                result, index=index, total=total, width=block_width
+            )
+        )
 
 
 def main(today=None, config_path=None, history_dir=None):

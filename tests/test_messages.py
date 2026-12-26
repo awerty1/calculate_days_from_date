@@ -1,3 +1,5 @@
+import re
+import textwrap
 import unittest
 from datetime import date
 
@@ -12,6 +14,55 @@ from messages import MessageFormatter
 STYLED_HASH = Style.BRIGHT + Fore.WHITE + "#"
 RESET_ALL = Style.RESET_ALL
 RESET = Fore.RESET
+
+BLOCK_WIDTH = 80
+DESCRIPTION_PREFIX = "Description: "
+DESCRIPTION_INDENT = " " * len(DESCRIPTION_PREFIX)
+
+
+def hash_symbols_for(label, block_width=None):
+    width = max(BLOCK_WIDTH, len(label) + 8) if block_width is None else block_width
+    hash_count = width - len(label) - 2
+    left = hash_count // 2
+    right = hash_count - left
+    return {
+        "console_top_left": STYLED_HASH * left + RESET_ALL,
+        "console_top_right": STYLED_HASH * right + RESET_ALL,
+        "console_bottom": STYLED_HASH * width + RESET_ALL,
+        "file_top_left": "#" * left,
+        "file_top_right": "#" * right,
+        "file_bottom": "#" * width,
+    }
+
+
+def file_description(text, block_width=BLOCK_WIDTH):
+    if not text or not text.strip():
+        return f"{DESCRIPTION_PREFIX}NONE"
+    available = block_width - len(DESCRIPTION_PREFIX)
+    lines = []
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            if lines and lines[-1] != "":
+                lines.append("")
+            continue
+        for sentence in re.split(r"(?<=[.!?])\s+", line):
+            sentence = sentence.strip()
+            if sentence:
+                lines.extend(
+                    textwrap.wrap(
+                        sentence,
+                        width=available,
+                        break_long_words=False,
+                        break_on_hyphens=False,
+                    )
+                )
+    while lines and lines[-1] == "":
+        lines.pop()
+    rendered = [f"{DESCRIPTION_PREFIX}{lines[0]}"]
+    for line in lines[1:]:
+        rendered.append(f"{DESCRIPTION_INDENT}{line}" if line else "")
+    return "\n".join(rendered)
 
 
 class TestMessageFormatterStaticTexts(unittest.TestCase):
@@ -251,10 +302,12 @@ class TestMessageFormatterStaticTexts(unittest.TestCase):
         )
 
     def test_event_header(self):
-        top = self.msg.create_hash_symbols("test")["console"]["top"]
+        symbols = self.msg.create_hash_symbols("test")
         self.assertEqual(
-            self.msg.event_header("test", top),
-            f"\n{top} test {top}",
+            self.msg.event_header(
+                "test", symbols["console"]["top"], symbols["console"]["top_right"]
+            ),
+            f"\n{symbols['console']['top']} test {symbols['console']['top_right']}",
         )
 
     def test_event_details(self):
@@ -296,28 +349,44 @@ class TestMessageFormatterHashSymbols(unittest.TestCase):
 
     def test_create_hash_symbols_console(self):
         symbols = self.msg.create_hash_symbols("test")
-        # title_length = len("test") + 2 = 6; the top line uses 23 hashes per side.
-        # The console bottom line colors only the first 46 hashes, so it is
-        # intentionally not the same expression as styled_hash(46 + 6).
+        # The label "test" leaves 74 hashes for a fixed 80-char block width.
         expected_console = {
-            "top": (STYLED_HASH * 23) + RESET_ALL,
-            "bottom": (STYLED_HASH * 46) + ("#" * 6) + RESET_ALL,
+            "top": (STYLED_HASH * 37) + RESET_ALL,
+            "top_right": (STYLED_HASH * 37) + RESET_ALL,
+            "bottom": (STYLED_HASH * 80) + RESET_ALL,
         }
         self.assertEqual(symbols["console"], expected_console)
 
     def test_create_hash_symbols_file(self):
         symbols = self.msg.create_hash_symbols("test")
         expected_file = {
-            "top": "#" * 23,
-            "bottom": ("#" * 46) + ("#" * 6),
+            "top": "#" * 37,
+            "top_right": "#" * 37,
+            "bottom": "#" * 80,
         }
         self.assertEqual(symbols["file"], expected_file)
         for value in symbols["file"].values():
             self.assertNotIn("\x1b", value)
 
-    def test_hash_symbols_title_length_is_dynamic(self):
+    def test_hash_symbols_use_fixed_width_for_short_labels(self):
         symbols = self.msg.create_hash_symbols("ab")
-        self.assertEqual(symbols["file"]["bottom"], "#" * (46 + 4))
+        self.assertEqual(symbols["file"]["bottom"], "#" * 80)
+        self.assertEqual(symbols["file"]["top"], "#" * 38)
+        self.assertEqual(symbols["file"]["top_right"], "#" * 38)
+
+    def test_hash_symbols_expand_for_long_title(self):
+        label = "x" * 80
+        symbols = self.msg.create_hash_symbols(label)
+        width = len(label) + 8
+        self.assertEqual(symbols["file"]["bottom"], "#" * width)
+        self.assertEqual(symbols["file"]["top"], "###")
+        self.assertEqual(symbols["file"]["top_right"], "###")
+
+    def test_hash_symbols_accept_explicit_width(self):
+        symbols = self.msg.create_hash_symbols("test", width=90)
+        self.assertEqual(symbols["file"]["bottom"], "#" * 90)
+        self.assertEqual(symbols["file"]["top"], "#" * 42)
+        self.assertEqual(symbols["file"]["top_right"], "#" * 42)
 
 
 class TestMessageFormatterDescription(unittest.TestCase):
@@ -357,6 +426,57 @@ class TestMessageFormatterDescription(unittest.TestCase):
             f"{Fore.YELLOW}Description: {RESET}One.\n"
             "             Two",
         )
+
+    def test_description_wraps_long_sentence_at_block_width(self):
+        description = " ".join(f"word{i}" for i in range(1, 21))
+        lines = textwrap.wrap(
+            description,
+            width=BLOCK_WIDTH - len(DESCRIPTION_PREFIX),
+            break_long_words=False,
+            break_on_hyphens=False,
+        )
+        expected = (
+            f"{Fore.YELLOW}Description: {RESET}{lines[0]}\n"
+            + "\n".join(f"{DESCRIPTION_INDENT}{line}" for line in lines[1:])
+        )
+        self.assertEqual(self.msg.event_description(description), expected)
+        self.assertEqual(
+            self.msg.description_file(description), file_description(description)
+        )
+
+    def test_description_preserves_explicit_newlines_and_blank_lines(self):
+        description = "Line one.\nLine two\n\nParagraph two."
+        expected = (
+            f"{Fore.YELLOW}Description: {RESET}Line one.\n"
+            f"{DESCRIPTION_INDENT}Line two\n"
+            "\n"
+            f"{DESCRIPTION_INDENT}Paragraph two."
+        )
+        self.assertEqual(self.msg.event_description(description), expected)
+        self.assertEqual(
+            self.msg.description_file(description),
+            "Description: Line one.\n"
+            "             Line two\n"
+            "\n"
+            "             Paragraph two.",
+        )
+
+    def test_description_file_uses_none_for_empty_description(self):
+        self.assertEqual(self.msg.description_file(""), "Description: NONE")
+        self.assertEqual(self.msg.description_file("   "), "Description: NONE")
+
+    def test_report_block_width_uses_widest_event_label(self):
+        long_title = "x" * 80
+        events = [
+            domain.Event.target("short", "", date(2027, 1, 15)),
+            domain.Event.target(long_title, "", date(2027, 1, 15)),
+        ]
+        results = [domain.calculate_event(event, date(2026, 6, 15)) for event in events]
+
+        width = self.msg.report_block_width(results)
+
+        self.assertEqual(width, max(BLOCK_WIDTH, len(f"[2/2] {long_title}") + 8))
+        self.assertEqual(self.msg.report_block_width([]), BLOCK_WIDTH)
 
 
 class TestMessageFormatterRemainingStatuses(unittest.TestCase):
@@ -428,16 +548,16 @@ class TestMessageFormatterBlocks(unittest.TestCase):
         index=None,
         total=None,
     ):
-        top = STYLED_HASH * 23 + RESET_ALL
         plain_label, console_label = self._labels(title, index, total)
-        bottom = STYLED_HASH * 46 + "#" * (len(plain_label) + 2) + RESET_ALL
+        symbols = hash_symbols_for(plain_label)
         return (
-            f"\n{top} {console_label} {top}\n"
+            f"\n{symbols['console_top_left']} {console_label} "
+            f"{symbols['console_top_right']}\n"
             f"{description_console}\n"
             f"Target date {Fore.RED}{target_date}{Fore.RESET}\n"
             f"{status_console}\n"
             "Don't forget to pay, otherwise you'll become poorer\n"
-            f"{bottom}\n"
+            f"{symbols['console_bottom']}\n"
         )
 
     def _expected_target_file_block(
@@ -449,16 +569,16 @@ class TestMessageFormatterBlocks(unittest.TestCase):
         index=None,
         total=None,
     ):
-        top = "#" * 23
         plain_label, _ = self._labels(title, index, total)
-        bottom = "#" * 46 + "#" * (len(plain_label) + 2)
+        symbols = hash_symbols_for(plain_label)
         return (
-            f"\n{top} {plain_label} {top}\n"
-            f"Description: {description}\n"
+            f"\n{symbols['file_top_left']} {plain_label} "
+            f"{symbols['file_top_right']}\n"
+            f"{file_description(description)}\n"
             f"Target date {target_date}\n"
             f"{status_file}\n"
             "Don't forget to pay, otherwise you'll become poorer\n"
-            f"{bottom}\n"
+            f"{symbols['file_bottom']}\n"
         )
 
     def _expected_console_block(
@@ -473,11 +593,11 @@ class TestMessageFormatterBlocks(unittest.TestCase):
         index=None,
         total=None,
     ):
-        top = STYLED_HASH * 23 + RESET_ALL
         plain_label, console_label = self._labels(title, index, total)
-        bottom = STYLED_HASH * 46 + "#" * (len(plain_label) + 2) + RESET_ALL
+        symbols = hash_symbols_for(plain_label)
         return (
-            f"\n{top} {console_label} {top}\n"
+            f"\n{symbols['console_top_left']} {console_label} "
+            f"{symbols['console_top_right']}\n"
             f"{description_console}\n"
             f"You selected {Fore.RED}{num_day}{RESET} days from the date "
             f"{Fore.GREEN}{start_date}{RESET}\n"
@@ -485,7 +605,7 @@ class TestMessageFormatterBlocks(unittest.TestCase):
             f"{Fore.RED}{days_passed}{RESET} days have passed!\n"
             f"{status_console}\n"
             "Don't forget to pay, otherwise you'll become poorer\n"
-            f"{bottom}\n"
+            f"{symbols['console_bottom']}\n"
         )
 
     def _expected_file_block(
@@ -500,17 +620,17 @@ class TestMessageFormatterBlocks(unittest.TestCase):
         index=None,
         total=None,
     ):
-        top = "#" * 23
         plain_label, _ = self._labels(title, index, total)
-        bottom = "#" * 46 + "#" * (len(plain_label) + 2)
+        symbols = hash_symbols_for(plain_label)
         return (
-            f"\n{top} {plain_label} {top}\n"
-            f"Description: {description}\n"
+            f"\n{symbols['file_top_left']} {plain_label} "
+            f"{symbols['file_top_right']}\n"
+            f"{file_description(description)}\n"
             f"You selected {num_day} days from the date {start_date}\n"
             f"Next payment date {target_date}, {days_passed} days have passed!\n"
             f"{status_file}\n"
             "Don't forget to pay, otherwise you'll become poorer\n"
-            f"{bottom}\n"
+            f"{symbols['file_bottom']}\n"
         )
 
     def test_console_event_block_soon(self):
@@ -682,7 +802,7 @@ class TestMessageFormatterBlocks(unittest.TestCase):
         self.assertEqual(block, expected)
         header_line, footer_line = block.splitlines()[1], block.splitlines()[-1]
         self.assertIn(f"{Fore.YELLOW}[1/3]{Fore.RESET} alpha", header_line)
-        self.assertEqual(footer_line.count("#"), 48 + len("[1/3] alpha"))
+        self.assertEqual(footer_line.count("#"), BLOCK_WIDTH)
 
     def test_console_event_block_single_event_has_no_number(self):
         result = self._make_result(
@@ -825,6 +945,48 @@ class TestMessageFormatterBlocks(unittest.TestCase):
             total=2,
         )
         self.assertEqual(self.msg.file_report([interval, target]), expected)
+
+    def test_block_titles_are_stripped(self):
+        result = self._make_target_result(
+            "  padded title  ", "Desc", date(2027, 1, 15)
+        )
+        block = self.msg.file_event_block(result)
+        header = block.splitlines()[1]
+        self.assertNotIn("  padded title  ", header)
+        self.assertIn(" padded title ", header)
+
+    def test_all_blocks_use_same_width_when_one_title_is_long(self):
+        long_title = "x" * 85
+        first = self._make_target_result("short", "Desc", date(2027, 1, 15))
+        second = self._make_target_result(long_title, "Desc", date(2027, 1, 15))
+        results = [first, second]
+        width = max(
+            BLOCK_WIDTH,
+            len(f"[2/2] {long_title}") + 8,
+        )
+
+        report = self.msg.file_report(results)
+        lines = [line for line in report.splitlines() if line]
+        top_lines = [line for line in lines if line.startswith("#") and " " in line]
+        bottom_lines = [
+            line for line in lines
+            if line and set(line) == {"#"} and len(line) == width
+        ]
+        self.assertEqual(len(top_lines), 2)
+        self.assertEqual(len(bottom_lines), 2)
+        for line in top_lines:
+            self.assertEqual(len(line), width)
+
+        console_blocks = [
+            self.msg.console_event_block(
+                result, index=index, total=2, width=width
+            )
+            for index, result in enumerate(results, start=1)
+        ]
+        for block in console_blocks:
+            header_line = block.splitlines()[1]
+            plain_header = re.sub(r"\x1b\[[0-9;]*m", "", header_line)
+            self.assertEqual(len(plain_header), width)
 
 
 if __name__ == "__main__":
