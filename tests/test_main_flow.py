@@ -13,10 +13,10 @@ from unittest.mock import patch
 
 from colorama import Fore, Style
 
-import config_loader
-import domain
-import logging_config
-import main as main_module
+from calcdays import config_loader
+from calcdays import domain
+from calcdays import logging_config
+from calcdays import main as main_module
 
 
 YELLOW = Fore.YELLOW
@@ -279,7 +279,7 @@ class TestMainFlowCharacterization(unittest.TestCase):
         os.chdir(self._tmp.name)
         self._log_dir = os.path.join(self._tmp.name, "logs")
         self._log_dir_patch = patch(
-            "logging_config.default_log_dir", return_value=self._log_dir
+            "calcdays.logging_config.default_log_dir", return_value=self._log_dir
         )
         self._log_dir_patch.start()
 

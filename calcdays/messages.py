@@ -3,7 +3,7 @@ import textwrap
 
 from colorama import Fore, Style
 
-from domain import EventKind, RemainingStatus
+from .domain import EventKind, RemainingStatus
 
 """ File for functions with MSGs frm main.py """
 

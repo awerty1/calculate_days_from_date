@@ -5,8 +5,8 @@ from datetime import date
 
 from colorama import Fore, Style
 
-import domain
-from messages import MessageFormatter
+from calcdays import domain
+from calcdays.messages import MessageFormatter
 
 
 # Characterization tests: expected strings (including ANSI codes) are written

@@ -6,8 +6,8 @@ from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 
-import config_loader
-import domain
+from calcdays import config_loader
+from calcdays import domain
 
 
 def interval_module(**overrides):

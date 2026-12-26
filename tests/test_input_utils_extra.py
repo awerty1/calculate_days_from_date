@@ -5,8 +5,8 @@ from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
-import domain
-import input_utils
+from calcdays import domain
+from calcdays import input_utils
 
 
 class TestInputStartDate(unittest.TestCase):
@@ -129,14 +129,14 @@ class TestQuitVariants(unittest.TestCase):
 class TestInputManual(unittest.TestCase):
     def test_returns_events_from_entered_lists(self):
         with patch("builtins.input", return_value="I"), patch(
-            "input_utils.input_start_date",
+            "calcdays.input_utils.input_start_date",
             return_value=["2025-01-01", "2025-02-01"],
         ), patch(
-            "input_utils.input_num_days", return_value=[5, 10]
+            "calcdays.input_utils.input_num_days", return_value=[5, 10]
         ), patch(
-            "input_utils.input_titles", return_value=["Title 1", "Title 2"]
+            "calcdays.input_utils.input_titles", return_value=["Title 1", "Title 2"]
         ), patch(
-            "input_utils.input_descriptions", return_value=["Desc 1", "Desc 2"]
+            "calcdays.input_utils.input_descriptions", return_value=["Desc 1", "Desc 2"]
         ):
             with contextlib.redirect_stdout(io.StringIO()):
                 result = input_utils.input_manual()
@@ -151,12 +151,12 @@ class TestInputManual(unittest.TestCase):
 
     def test_returns_target_events_from_entered_lists(self):
         with patch("builtins.input", return_value="T"), patch(
-            "input_utils.input_target_dates",
+            "calcdays.input_utils.input_target_dates",
             return_value=["2027-01-15", "2026-12-31"],
         ), patch(
-            "input_utils.input_titles", return_value=["Meter", "Card"]
+            "calcdays.input_utils.input_titles", return_value=["Meter", "Card"]
         ), patch(
-            "input_utils.input_descriptions",
+            "calcdays.input_utils.input_descriptions",
             return_value=["Meter check", "Card expires"],
         ):
             with contextlib.redirect_stdout(io.StringIO()):
@@ -175,16 +175,16 @@ class TestInputManual(unittest.TestCase):
         for quit_step in steps:
             with self.subTest(quit_step=quit_step):
                 with patch("builtins.input", return_value="I"), patch(
-                    "input_utils.input_start_date",
+                    "calcdays.input_utils.input_start_date",
                     return_value=None if quit_step == "start_date" else ["2025-01-01"],
                 ), patch(
-                    "input_utils.input_num_days",
+                    "calcdays.input_utils.input_num_days",
                     return_value=None if quit_step == "num_days" else [5],
                 ), patch(
-                    "input_utils.input_titles",
+                    "calcdays.input_utils.input_titles",
                     return_value=None if quit_step == "titles" else ["Title 1"],
                 ), patch(
-                    "input_utils.input_descriptions",
+                    "calcdays.input_utils.input_descriptions",
                     return_value=None if quit_step == "descriptions" else ["Desc 1"],
                 ):
                     with contextlib.redirect_stdout(io.StringIO()):
@@ -195,13 +195,13 @@ class TestInputManual(unittest.TestCase):
         for quit_step in steps:
             with self.subTest(quit_step=quit_step):
                 with patch("builtins.input", return_value="T"), patch(
-                    "input_utils.input_target_dates",
+                    "calcdays.input_utils.input_target_dates",
                     return_value=None if quit_step == "target_dates" else ["2027-01-15"],
                 ), patch(
-                    "input_utils.input_titles",
+                    "calcdays.input_utils.input_titles",
                     return_value=None if quit_step == "titles" else ["Meter"],
                 ), patch(
-                    "input_utils.input_descriptions",
+                    "calcdays.input_utils.input_descriptions",
                     return_value=None if quit_step == "descriptions" else ["Meter check"],
                 ):
                     with contextlib.redirect_stdout(io.StringIO()):
@@ -219,10 +219,10 @@ class TestInputManual(unittest.TestCase):
     def test_invalid_kind_reprompts_then_accepts_choice(self):
         output = io.StringIO()
         with patch("builtins.input", side_effect=["xY", "i"]), patch(
-            "input_utils.input_start_date", return_value=["2025-01-01"]
-        ), patch("input_utils.input_num_days", return_value=[5]), patch(
-            "input_utils.input_titles", return_value=["Title 1"]
-        ), patch("input_utils.input_descriptions", return_value=["Desc 1"]):
+            "calcdays.input_utils.input_start_date", return_value=["2025-01-01"]
+        ), patch("calcdays.input_utils.input_num_days", return_value=[5]), patch(
+            "calcdays.input_utils.input_titles", return_value=["Title 1"]
+        ), patch("calcdays.input_utils.input_descriptions", return_value=["Desc 1"]):
             with contextlib.redirect_stdout(output):
                 result = input_utils.input_manual()
 
@@ -247,16 +247,16 @@ class TestInputManual(unittest.TestCase):
         # The loop then repeats all four prompts and returns a single event.
         output = io.StringIO()
         with patch("builtins.input", return_value="I"), patch(
-            "input_utils.input_start_date",
+            "calcdays.input_utils.input_start_date",
             side_effect=[["2025-01-01", "2025-01-02"], ["2025-01-01"]],
         ), patch(
-            "input_utils.input_num_days",
+            "calcdays.input_utils.input_num_days",
             side_effect=[[5], [5]],
         ), patch(
-            "input_utils.input_titles",
+            "calcdays.input_utils.input_titles",
             side_effect=[["Title 1"], ["Title 1"]],
         ), patch(
-            "input_utils.input_descriptions",
+            "calcdays.input_utils.input_descriptions",
             side_effect=[["Desc 1"], ["Desc 1"]],
         ):
             with contextlib.redirect_stdout(output):
@@ -278,13 +278,13 @@ class TestInputManual(unittest.TestCase):
     def test_target_length_mismatch_reprompts_then_returns_events(self):
         output = io.StringIO()
         with patch("builtins.input", return_value="T"), patch(
-            "input_utils.input_target_dates",
+            "calcdays.input_utils.input_target_dates",
             side_effect=[["2027-01-15", "2026-12-31"], ["2027-01-15"]],
         ), patch(
-            "input_utils.input_titles",
+            "calcdays.input_utils.input_titles",
             side_effect=[["Meter"], ["Meter"]],
         ), patch(
-            "input_utils.input_descriptions",
+            "calcdays.input_utils.input_descriptions",
             side_effect=[["Meter check"], ["Meter check"]],
         ):
             with contextlib.redirect_stdout(output):

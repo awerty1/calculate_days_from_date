@@ -7,9 +7,9 @@ from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
-import cli
-import config_loader
-import logging_config
+from calcdays import cli
+from calcdays import config_loader
+from calcdays import logging_config
 
 
 class TestCliParser(unittest.TestCase):
@@ -66,8 +66,19 @@ class TestCliPaths(unittest.TestCase):
     def test_default_app_dir_is_project_root_when_not_frozen(self):
         with patch.object(cli.sys, "frozen", False, create=True):
             self.assertEqual(
-                cli.default_app_dir(), Path(cli.__file__).resolve().parent
+                cli.default_app_dir(), Path(cli.__file__).resolve().parent.parent
             )
+
+    def test_default_app_dir_falls_back_to_cwd_when_installed(self):
+        fake_package = self.tmp_path / "site-packages" / "calcdays"
+        fake_package.mkdir(parents=True)
+        fake_cli = fake_package / "cli.py"
+        fake_cli.write_text("", encoding="utf-8")
+
+        with patch.object(cli.sys, "frozen", False, create=True), patch.object(
+            cli, "__file__", str(fake_cli)
+        ):
+            self.assertEqual(cli.default_app_dir(), Path.cwd())
 
     def test_default_app_dir_is_exe_directory_when_frozen(self):
         exe_dir = self.tmp_path / "dist"
@@ -128,7 +139,7 @@ class TestCliRun(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp_path = Path(self._tmp.name)
         self._log_dir_patch = patch(
-            "logging_config.default_log_dir",
+            "calcdays.logging_config.default_log_dir",
             return_value=self.tmp_path / "logs",
         )
         self._log_dir_patch.start()
@@ -140,7 +151,7 @@ class TestCliRun(unittest.TestCase):
 
     def test_run_forwards_parsed_options_and_today(self):
         today = date(2026, 6, 15)
-        with patch("main.run_cli", return_value=0) as run_cli:
+        with patch("calcdays.main.run_cli", return_value=0) as run_cli:
             result = cli.run(
                 [
                     "--config",

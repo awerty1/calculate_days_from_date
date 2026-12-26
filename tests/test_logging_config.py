@@ -7,7 +7,7 @@ from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
-import logging_config
+from calcdays import logging_config
 
 
 class TestLoggingConfig(unittest.TestCase):

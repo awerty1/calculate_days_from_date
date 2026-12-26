@@ -1,7 +1,7 @@
 from pathlib import Path
 
-import domain
-from messages import MessageFormatter
+from . import domain
+from .messages import MessageFormatter
 
 _msg = MessageFormatter()
 

@@ -23,7 +23,7 @@
 корень проекта; `--history-dir PATH` заменяет `Dates_from_history` (отчёты пишутся в
 `<history-dir>/YYYY-MM-DD/...`).
 
-CLI-аргументы (`cli.py`): `--config PATH` (`.json` или legacy `.py`), `--history-dir PATH`,
+CLI-аргументы (`calcdays/cli.py`): `--config PATH` (`.json` или legacy `.py`), `--history-dir PATH`,
 `--help`.
 
 Каждый запуск пишет UTF-8 лог в `<app_dir>/logs/calc_days_YYYY-MM-DD.log` (дата — дата расчёта/отчёта);
@@ -41,29 +41,34 @@ CLI-аргументы (`cli.py`): `--config PATH` (`.json` или legacy `.py`)
 ## Стек и зависимости
 
 - Python 3.13 (виртуальное окружение `.venv/`), минимально требуется Python 3.11 (`logging.getLevelNamesMapping`).
-- Runtime: `colorama==0.4.6` (цветной вывод, `init(autoreset=True)` в `main.py`); `requirements.txt`.
+- Python-пакет `calcdays` (устанавливается через `pyproject.toml`), команда `calcdays`, запуск `python -m calcdays`; корневой `main.py` — тонкая обёртка для совместимости.
+- Runtime: `colorama==0.4.6` (цветной вывод, `init(autoreset=True)` в `calcdays/main.py`); `requirements.txt`.
 - Сборка: `pyinstaller==6.15.0` (+ `altgraph`, `packaging`, `pefile`, `pyinstaller-hooks-contrib`, `setuptools`; `pywin32-ctypes` только для Windows) — `requirements-build.txt`.
 - Тесты: стандартный `unittest` + `unittest.mock` (pytest не используется). CI — GitHub Actions (`.github/workflows/tests.yml`) на `ubuntu-latest`, `windows-latest` и `macos-latest` с Python 3.13.
-- `requirements.txt` и `requirements-build.txt` — UTF-8; проект кроссплатформенный (Windows/Linux/macOS), Windows-специфичных API в коде нет. `CalcDays.spec` собирает `dist/CalcDays.exe` на Windows и `dist/CalcDays` на Linux/macOS (PyInstaller не умеет кросс-компиляцию).
+- `requirements.txt` и `requirements-build.txt` — UTF-8; проект кроссплатформенный (Windows/Linux/macOS), Windows-специфичных API в коде нет. `calcdays.spec` собирает `dist/calcdays.exe` на Windows и `dist/calcdays` на Linux/macOS (PyInstaller не умеет кросс-компиляцию).
 
 ## Структура
 
 | Файл | Назначение |
 | --- | --- |
-| `main.py` | Тонкий CLI: `select_mode`, `collect_events`, `maybe_save_manual_config`, `render_and_save`, `main(today=None, config_path=None, history_dir=None)` → `(exit_code, wait_for_enter)`, `run_cli(...)`. Без расчётов, цветов и длинных шаблонов. |
-| `cli.py` | `argparse` (`--config`, `--history-dir`), `default_app_dir`/`default_history_dir` (`sys.frozen` → папка exe, иначе корень проекта; история по умолчанию — `<app_dir>/Dates_from_history`), `find_default_config` (JSON → legacy `.py` → `ConfigError`), `parse_args`, `run` (лениво импортирует `main`, чтобы избежать цикла). |
-| `domain.py` | Чистое ядро: `Event` (`EventKind.INTERVAL`/`TARGET`, фабрики `Event.interval`/`Event.target`), `EventResult`, `RemainingStatus`, исключения, `parse_date`, `add_days`, `days_since`, `days_until`, `classify_remaining`, `calculate_event(s)`. Без I/O и цветов. |
-| `config_loader.py` | `load_events_from_module(module)`, `load_events_from_json(path)`, `load_events_from_py(path)`, `load_events_from_file(path)` (выбор `.json`/legacy `.py` по расширению), `events_to_json_data(events)`, `save_events_to_json(path, events, append=False)` (атомарная запись UTF-8, при `append` валидирует существующий JSON) и `ConfigError`: JSON-схема `events` (`kind` interval/target), legacy-списки и `target_events`, проверка атрибутов/ключей/типов/длин, сборка `domain.Event`. Без печати, `colorama` и жёсткого импорта `date_calculation.py`. |
-| `input_utils.py` | Ручной ввод (циклы без рекурсии): `input_start_date`, `input_target_dates`, `input_num_days`, `input_titles`, `input_descriptions`, `input_manual` (выбор `I`/`T`/`Q`) → `list[domain.Event] | None`; промпты сохранения `input_save_manual_config` (`Y`/`N`, пусто = `N`), `input_config_path` (пусто = путь по умолчанию, `Q` = отмена; без расширения добавляется `.json`, иное расширение отклоняется с переспросом), `input_existing_config_action` (`A`/`O`/`Q`). Без `colorama`. |
-| `messages.py` | Класс `MessageFormatter`: все тексты/форматирование (цвета, разделители, `#`-заголовки), блоки события `console_event_block`, `file_event_block`, `file_report`. |
-| `file_utils.py` | `create_output_filename(today, base_dir='Dates_from_history')` — создаёт каталог и возвращает свободный путь `output_<date>[_N].txt`; `write_report(filename, content)` — атомарная запись UTF-8 через временный файл. |
-| `logging_config.py` | Настройка `logging`: `default_log_dir`, `log_path`, `resolve_log_level`, `configure_logging(report_date, log_dir=None, level=None)`, `get_logger`, `close_logging`; файл `<app_dir>/logs/calc_days_<date>.log` в UTF-8, формат `дата время УРОВЕНЬ сообщение`, уровень из `CALCDAYS_LOG_LEVEL` (по умолчанию `INFO`). Без печати и `colorama`. |
+| `main.py` | Тонкая обёртка для запуска из checkout (`from calcdays.cli import run`), совместимость с прежним `python main.py`. |
+| `pyproject.toml` | Упаковка setuptools: пакет `calcdays`, динамическая версия из `calcdays.__version__`, зависимость `colorama==0.4.6`, `requires-python >= 3.11`, console script `calcdays = calcdays.cli:run`, метаданные MIT/README/URLs. |
+| `calcdays/__init__.py` | Версия пакета `__version__` (сейчас `0.1.0`). |
+| `calcdays/__main__.py` | Точка входа `python -m calcdays` → `cli.run()`. |
+| `calcdays/main.py` | Тонкий CLI: `select_mode`, `collect_events`, `maybe_save_manual_config`, `render_and_save`, `main(today=None, config_path=None, history_dir=None)` → `(exit_code, wait_for_enter)`, `run_cli(...)`. Без расчётов, цветов и длинных шаблонов. |
+| `calcdays/cli.py` | `argparse` (`--config`, `--history-dir`), `default_app_dir`/`default_history_dir` (`sys.frozen` → папка exe; иначе корень проекта при запуске из checkout или текущая папка для установленного пакета; история по умолчанию — `<app_dir>/Dates_from_history`), `find_default_config` (JSON → legacy `.py` → `ConfigError`), `parse_args`, `run` (лениво импортирует `.main`, чтобы избежать цикла). |
+| `calcdays/domain.py` | Чистое ядро: `Event` (`EventKind.INTERVAL`/`TARGET`, фабрики `Event.interval`/`Event.target`), `EventResult`, `RemainingStatus`, исключения, `parse_date`, `add_days`, `days_since`, `days_until`, `classify_remaining`, `calculate_event(s)`. Без I/O и цветов. |
+| `calcdays/config_loader.py` | `load_events_from_module(module)`, `load_events_from_json(path)`, `load_events_from_py(path)`, `load_events_from_file(path)` (выбор `.json`/legacy `.py` по расширению), `events_to_json_data(events)`, `save_events_to_json(path, events, append=False)` (атомарная запись UTF-8, при `append` валидирует существующий JSON) и `ConfigError`: JSON-схема `events` (`kind` interval/target), legacy-списки и `target_events`, проверка атрибутов/ключей/типов/длин, сборка `domain.Event`. Без печати, `colorama` и жёсткого импорта `date_calculation.py`. |
+| `calcdays/input_utils.py` | Ручной ввод (циклы без рекурсии): `input_start_date`, `input_target_dates`, `input_num_days`, `input_titles`, `input_descriptions`, `input_manual` (выбор `I`/`T`/`Q`) → `list[domain.Event] | None`; промпты сохранения `input_save_manual_config` (`Y`/`N`, пусто = `N`), `input_config_path` (пусто = путь по умолчанию, `Q` = отмена; без расширения добавляется `.json`, иное расширение отклоняется с переспросом), `input_existing_config_action` (`A`/`O`/`Q`). Без `colorama`. |
+| `calcdays/messages.py` | Класс `MessageFormatter`: все тексты/форматирование (цвета, разделители, `#`-заголовки), блоки события `console_event_block`, `file_event_block`, `file_report`. |
+| `calcdays/file_utils.py` | `create_output_filename(today, base_dir='Dates_from_history')` — создаёт каталог и возвращает свободный путь `output_<date>[_N].txt`; `write_report(filename, content)` — атомарная запись UTF-8 через временный файл. |
+| `calcdays/logging_config.py` | Настройка `logging`: `default_log_dir`, `log_path`, `resolve_log_level`, `configure_logging(report_date, log_dir=None, level=None)`, `get_logger`, `close_logging`; файл `<app_dir>/logs/calc_days_<date>.log` в UTF-8, формат `дата время УРОВЕНЬ сообщение`, уровень из `CALCDAYS_LOG_LEVEL` (по умолчанию `INFO`). Без печати и `colorama`. |
 | `date_calculation.py` | Рабочие (личные) legacy-данные пользователя; в `.gitignore`, не вшивается в exe. |
 | `date_calculation.json` | Рабочие (личные) JSON-данные пользователя; в `.gitignore`, не вшивается в exe. |
 | `date_calculation_example.json` | Пример JSON-конфига (interval + target) для режима `F`; в репозитории и в `datas` spec. |
 | `date_calculation_example.py` | Legacy Python-пример для режима `F`; хранится в репозитории. |
 | `tests/` | Юнит- и характеризационные тесты (`unittest`): домен, сообщения, ввод, файлы, логирование, конфиги, CLI, сквозной `main()`. |
-| `CalcDays.spec` | Конфигурация PyInstaller (one-file exe `dist/CalcDays.exe` на Windows, `dist/CalcDays` на Linux/macOS): `hiddenimports` и примеры в `datas`; личные конфиги не вшиваются. В git отслеживается (`.gitignore`: `*.spec` + `!CalcDays.spec`). |
+| `calcdays.spec` | Конфигурация PyInstaller (one-file exe `dist/calcdays.exe` на Windows, `dist/calcdays` на Linux/macOS): `hiddenimports` модулей `calcdays.*` и примеры в `datas`; личные конфиги не вшиваются. В git отслеживается (`.gitignore`: `*.spec` + `!calcdays.spec`). |
 | `requirements.txt` | Runtime-зависимости (UTF-8): только `colorama`. |
 | `requirements-build.txt` | Зависимости сборки (UTF-8): `-r requirements.txt` + PyInstaller и его зависимости (`pywin32-ctypes` под маркером `sys_platform == "win32"`). |
 | `.github/workflows/tests.yml` | CI GitHub Actions: тесты на `ubuntu-latest`, `windows-latest` и `macos-latest` (Python 3.13) при push в `main`/`feature`, PR в `main` и вручную (`workflow_dispatch`). |
@@ -72,9 +77,12 @@ CLI-аргументы (`cli.py`): `--config PATH` (`.json` или legacy `.py`)
 
 ## Слои и зависимости
 
-- `domain.py` — нижний слой: не импортирует другие модули проекта, не печатает, не читает ввод/файлы,
+Все модули приложения лежат в пакете `calcdays/` и импортируют друг друга относительными
+импортами (`from . import domain`, `from .messages import MessageFormatter`).
+
+- `calcdays/domain.py` — нижний слой: не импортирует другие модули проекта, не печатает, не читает ввод/файлы,
   не использует `colorama`; валидирует инварианты `Event` в `__post_init__`.
-- `messages.py` — только тексты и форматирование; зависит от `domain` и `colorama`; не выполняет
+- `calcdays/messages.py` — только тексты и форматирование; зависит от `domain` и `colorama`; не выполняет
   расчётов и файлового I/O. `console_event_block(result, index=None, total=None, width=None)` и
   `file_event_block(result, index=None, total=None, width=None)` добавляют префикс `[index/total]`
   только при `total > 1`; `width` (по умолчанию ширина по своему заголовку) задаёт общую ширину
@@ -84,34 +92,36 @@ CLI-аргументы (`cli.py`): `--config PATH` (`.json` или legacy `.py`)
   `Description: ` на первой строке, продолжение с отступом 13 пробелов, явные `\n` сохраняются,
   предложения (`[.!?]` + пробел) начинаются с новой строки, длинные строки переносятся по словам
   на ширину `block_width - 13` (`textwrap`, без разрыва слов/дефисов); пустое описание — `NONE`.
-- `config_loader.py` — чтение/валидация JSON и legacy `.py`, возвращает `list[domain.Event]`, а также
+- `calcdays/config_loader.py` — чтение/валидация JSON и legacy `.py`, возвращает `list[domain.Event]`, а также
   сериализация/атомарная запись JSON (`events_to_json_data`, `save_events_to_json`);
   зависит от `domain`; не печатает и не импортирует `colorama`/`date_calculation.py`.
-- `input_utils.py` — интерактивный ввод и промпты сохранения ручного конфига; использует
+- `calcdays/input_utils.py` — интерактивный ввод и промпты сохранения ручного конфига; использует
   `domain.parse_date` и `MessageFormatter`; не импортирует `colorama` и не использует рекурсию для
   повторов.
-- `file_utils.py` — только файловые операции отчётов (stdlib); не печатает и не импортирует `colorama`.
-- `logging_config.py` — настройка стандартного `logging` для файлового лога; использует `cli.default_app_dir`
+- `calcdays/file_utils.py` — только файловые операции отчётов (stdlib); не печатает и не импортирует `colorama`.
+- `calcdays/logging_config.py` — настройка стандартного `logging` для файлового лога; использует `cli.default_app_dir`
   для пути по умолчанию; не печатает и не импортирует `colorama`.
-- `cli.py` — разбор аргументов и пути по умолчанию; зависит от `config_loader`; `main` импортируется
+- `calcdays/cli.py` — разбор аргументов и пути по умолчанию; зависит от `config_loader`; `main` импортируется
   лениво внутри `run()`.
-- `main.py` — оркестрация: меню, сбор событий, расчёт через `domain`, рендер/запись отчёта,
+- `calcdays/main.py` — оркестрация: меню, сбор событий, расчёт через `domain`, рендер/запись отчёта,
   преобразование ошибок в сообщения. Не содержит расчётов дней, цветовых констант и длинных f-строк.
+- корневой `main.py` и `calcdays/__main__.py` — только точки входа, логики не содержат.
 
 ## Команды
 
 Из корня репозитория (Windows / PowerShell):
 
 ```powershell
-# Установка runtime-зависимостей
-.venv\Scripts\python.exe -m pip install -r requirements.txt
+# Установка пакета и runtime-зависимостей (editable)
+.venv\Scripts\python.exe -m pip install -e .
 
 # Справка
+.venv\Scripts\python.exe -m calcdays --help
 .venv\Scripts\python.exe main.py --help
 
 # Запуск
-.venv\Scripts\python.exe main.py
-.venv\Scripts\python.exe main.py --config date_calculation_example.json --history-dir reports
+.venv\Scripts\python.exe -m calcdays
+.venv\Scripts\python.exe -m calcdays --config date_calculation_example.json --history-dir reports
 .venv\Scripts\python.exe main.py --config date_calculation_example.py --history-dir reports
 
 # Тесты
@@ -119,22 +129,22 @@ CLI-аргументы (`cli.py`): `--config PATH` (`.json` или legacy `.py`)
 
 # Сборка exe
 .venv\Scripts\python.exe -m pip install -r requirements-build.txt
-.venv\Scripts\python.exe -m PyInstaller CalcDays.spec
+.venv\Scripts\python.exe -m PyInstaller calcdays.spec
 ```
 
 Linux/macOS (bash, с активированным `.venv`):
 
 ```bash
-python -m pip install -r requirements.txt
-python main.py --help
+python -m pip install -e .
+python -m calcdays --help
 python -m unittest discover -s tests -v
 python -m pip install -r requirements-build.txt
-python -m PyInstaller CalcDays.spec
+python -m PyInstaller calcdays.spec
 ```
 
-- Запускайте тесты именно из корня проекта: тестовые модули импортируют `domain`, `messages` и другие модули проекта напрямую.
+- Запускайте тесты именно из корня проекта: тестовые модули импортируют `calcdays` из checkout.
 - `python -m unittest discover -s tests -t .` не сработает — в `tests/` нет `__init__.py`.
-- После сборки появляются `build/` и `dist/`; `dist/CalcDays.exe` (Windows) или `dist/CalcDays`
+- После сборки появляются `build/` и `dist/`; `dist/calcdays.exe` (Windows) или `dist/calcdays`
   (Linux/macOS) — готовый бинарник; сборка выполняется на целевой ОС.
 - `date_calculation_example.json`/`.py` — примеры для `--config`; по умолчанию без аргументов
   ищутся `date_calculation.json`, затем `date_calculation.py`.
@@ -178,8 +188,8 @@ python -m PyInstaller CalcDays.spec
    с ошибкой сохранения ручного конфига — `(1, True)`,
    выход по `Q` — `(0, False)`, ошибки `ConfigError`/`InvalidDateError`/`DateOverflowError`/`OSError`
    и `KeyboardInterrupt`/`EOFError` — сообщение через `MessageFormatter`, `(1, False)` и без traceback.
-   `run_cli()` ждёт Enter только при `wait_for_enter`; `__main__` в `main.py` вызывает
-   `sys.exit(cli.run())`, а `cli.py` — `sys.exit(run())`.
+   `run_cli()` ждёт Enter только при `wait_for_enter`; корневой `main.py` и `calcdays/__main__.py`
+   вызывают `raise SystemExit(run())`, а `calcdays/cli.py` — `sys.exit(run())`.
 5. Для каждого `EventResult`: `target_date` (для `TARGET` — сама целевая дата),
    `days_since_start` (`None` для `TARGET`), `days_until` (дней до/после целевой даты),
    `status` (`SOON`/`LONG`/`PASSED`); весь текст консоли и файла формирует `MessageFormatter`
@@ -187,12 +197,12 @@ python -m PyInstaller CalcDays.spec
 
 ## Соглашения
 
-- Пользовательские строки и форматирование держите в `MessageFormatter` (`messages.py`); для сообщений,
+- Пользовательские строки и форматирование держите в `MessageFormatter` (`calcdays/messages.py`); для сообщений,
   различающихся в консоли и файле, возвращайте кортеж `(console_msg, file_msg)`.
 - Цвета — `colorama.Fore`/`Style`; в файл цветовые коды не пишутся (см. `create_hash_symbols`, `*_file`-методы).
 - Тексты интерфейса — на английском; комментарии в коде — на английском/русском (исторически смешаны).
 - Тесты добавляйте в `tests/` в стиле существующих: классы `unittest.TestCase`,
-  ввод мокается через `patch('builtins.input', return_value=...)`, функции ввода — через `patch('input_utils.<func>', ...)`.
+  ввод мокается через `patch('builtins.input', return_value=...)`, функции ввода — через `patch('calcdays.input_utils.<func>', ...)`.
   Для фиксированной даты передавайте её явно: `main(today=date(...))` и
   `file_utils.create_output_filename(today)` (см. `tests/test_main_flow.py`); патчить `date.today()` не нужно.
   Для тестов отчётов используйте временную директорию (`tempfile.TemporaryDirectory`), чтобы не
@@ -200,17 +210,17 @@ python -m PyInstaller CalcDays.spec
   `logging_config.default_log_dir` на временный каталог и закрывают обработчики
   (`logging_config.close_logging()`), чтобы не создавать `logs/` в проекте и не держать файл открытым
   на Windows.
-- `domain.py` не должен импортировать `colorama`, печатать, читать ввод или файлы; `Event`
+- `calcdays/domain.py` не должен импортировать `colorama`, печатать, читать ввод или файлы; `Event`
   валидирует инварианты `INTERVAL`/`TARGET` в `__post_init__`, поэтому некорректный объект не создать молча.
-- `input_utils.py` не импортирует `colorama`: все промпты и ошибки ввода берёт из `MessageFormatter`,
+- `calcdays/input_utils.py` не импортирует `colorama`: все промпты и ошибки ввода берёт из `MessageFormatter`,
   использует `domain.parse_date` для дат и переспрашивает в цикле (без рекурсии).
-- `config_loader.py` и `file_utils.py` не печатают и не импортируют `colorama`; `main.py` не содержит
+- `calcdays/config_loader.py` и `calcdays/file_utils.py` не печатают и не импортируют `colorama`; `calcdays/main.py` не содержит
   расчётов дней, цветовых констант и длинных f-строк — только оркестрацию.
-- `logging_config.py` не печатает и не использует `colorama`; `main.py` и `collect_events`/`render_and_save`
+- `calcdays/logging_config.py` не печатает и не использует `colorama`; `calcdays/main.py` и `collect_events`/`render_and_save`
   берут логгер через `logging_config.get_logger()`, консольный вывод не меняется.
-- При добавлении нового модуля, который импортируется в рантайме, добавьте его в `hiddenimports` в `CalcDays.spec`.
+- При добавлении нового модуля, который импортируется в рантайме, добавьте его в `hiddenimports` в `calcdays.spec`.
 - Не коммитьте личные `date_calculation.py`, `date_calculation.json`, а также `Dates_from_history/`,
-  `logs/`, `refactor.txt`, `.venv/`, `build/`, `dist/` (исключение — отслеживаемый `CalcDays.spec`).
+  `logs/`, `refactor.txt`, `.venv/`, `build/`, `dist/` (исключение — отслеживаемый `calcdays.spec`).
 - Все текстовые файлы, включая `requirements*.txt`, сохраняйте в UTF-8 (LF; git `core.autocrlf`
   может делать CRLF в рабочем дереве Windows).
 - Код и тесты должны оставаться кроссплатформенными: пути — через `pathlib`/`os.path`, не

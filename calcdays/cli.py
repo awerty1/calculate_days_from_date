@@ -4,7 +4,7 @@ import argparse
 import sys
 from pathlib import Path
 
-import config_loader
+from . import config_loader
 
 
 DEFAULT_CONFIG_JSON = "date_calculation.json"
@@ -14,10 +14,13 @@ DEFAULT_HISTORY_DIR = "Dates_from_history"
 
 
 def default_app_dir():
-    """Return the directory containing the exe (frozen) or project root."""
+    """Return the exe directory (frozen), project root, or current directory."""
     if getattr(sys, "frozen", False):
         return Path(sys.executable).resolve().parent
-    return Path(__file__).resolve().parent
+    project_root = Path(__file__).resolve().parent.parent
+    if (project_root / "pyproject.toml").is_file():
+        return project_root
+    return Path.cwd()
 
 
 def default_history_dir():
@@ -45,7 +48,7 @@ def find_default_config(base_dir=None):
 
 def build_parser():
     parser = argparse.ArgumentParser(
-        prog="CalcDays",
+        prog="calcdays",
         description="Calculate days until or since event dates.",
     )
     parser.add_argument(
@@ -77,7 +80,7 @@ def parse_args(argv=None):
 def run(argv=None, today=None):
     """Parse CLI arguments and execute the application."""
     args = parse_args(argv)
-    import main as main_module
+    from . import main as main_module
 
     return main_module.run_cli(
         today=today,

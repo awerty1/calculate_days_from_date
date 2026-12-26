@@ -1,7 +1,7 @@
 import unittest
 from datetime import date, timedelta
 
-import domain
+from calcdays import domain
 
 
 class TestParseDate(unittest.TestCase):

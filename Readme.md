@@ -34,22 +34,45 @@ without colors, and an empty description is shown as `NONE`.
 The program runs on Windows, Linux and macOS with Python 3.11+ (tested on Python 3.13).
 Only `colorama` is needed at runtime (`requirements.txt`).
 
-### Windows
+### Install as a command
 
-Run from the project root (or use the **RUN** button in PyCharm for `main.py`):
+Until the package is published on PyPI, install it from a checkout or directly from GitHub with
+`pipx`:
+
+```bash
+pipx install .
+# or
+pipx install git+https://github.com/awerty1/calculate_days_from_date
+```
+
+Then run `calcdays` from anywhere:
+
+```bash
+calcdays
+calcdays --config date_calculation_example.json
+calcdays --config date_calculation_example.json --history-dir reports
+```
+
+### Run from source
+
+Windows:
 
 ```powershell
 python -m venv .venv
-.venv\Scripts\python.exe -m pip install -r requirements.txt
+.venv\Scripts\python.exe -m pip install -e .
+.venv\Scripts\python.exe -m calcdays
+# compatibility entry point (same behavior)
 .venv\Scripts\python.exe main.py
 ```
 
-### Linux / macOS
+Linux / macOS (with `.venv` activated):
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install -r requirements.txt
+python -m pip install -e .   # optional, enables the `calcdays` command
+python -m calcdays
+# or
 python main.py
 ```
 
@@ -57,14 +80,14 @@ You can also pass config and history options directly:
 
 ```powershell
 # Windows
-.venv\Scripts\python.exe main.py --config date_calculation_example.json
-.venv\Scripts\python.exe main.py --config date_calculation_example.json --history-dir reports
+.venv\Scripts\python.exe -m calcdays --config date_calculation_example.json
+.venv\Scripts\python.exe -m calcdays --config date_calculation_example.json --history-dir reports
 ```
 
 ```bash
 # Linux / macOS (with .venv activated)
-python main.py --config date_calculation_example.json
-python main.py --config date_calculation_example.json --history-dir reports
+python -m calcdays --config date_calculation_example.json
+python -m calcdays --config date_calculation_example.json --history-dir reports
 ```
 
 Then choose a mode in the main menu:
@@ -168,7 +191,9 @@ After successful manual input the program asks `Save these events to the JSON co
 ## Command line arguments
 
 ```text
-python main.py [--config PATH] [--history-dir PATH]
+calcdays [--config PATH] [--history-dir PATH]
+# or: python -m calcdays [--config PATH] [--history-dir PATH]
+# or: python main.py [--config PATH] [--history-dir PATH]
 ```
 
 - `--config PATH` — path to a `.json` config or a legacy `.py` config.
@@ -350,19 +375,19 @@ Windows:
 
 ```powershell
 .venv\Scripts\python.exe -m pip install -r requirements-build.txt
-.venv\Scripts\python.exe -m PyInstaller CalcDays.spec
+.venv\Scripts\python.exe -m PyInstaller calcdays.spec
 ```
 
-The built executable is `dist/CalcDays.exe`.
+The built executable is `dist/calcdays.exe`.
 
 Linux / macOS (with `.venv` activated):
 
 ```bash
 python -m pip install -r requirements-build.txt
-python -m PyInstaller CalcDays.spec
+python -m PyInstaller calcdays.spec
 ```
 
-The built executable is `dist/CalcDays`. It looks for `date_calculation.json`, then
+The built executable is `dist/calcdays`. It looks for `date_calculation.json`, then
 `date_calculation.py`, next to the executable, writes reports to `<exe folder>/Dates_from_history/`
 and logs to `<exe folder>/logs/`. `--config` and `--history-dir` work the same way as when running
 from source.

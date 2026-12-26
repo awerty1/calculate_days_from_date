@@ -6,7 +6,7 @@ import os
 import tempfile
 from pathlib import Path
 
-import domain
+from . import domain
 
 
 INTERVAL_ATTRIBUTES = ("start_dates", "num_days_list", "titles", "descriptions")
