@@ -2,6 +2,8 @@
 
 import importlib.util
 import json
+import os
+import tempfile
 from pathlib import Path
 
 import domain
@@ -111,6 +113,66 @@ def load_events_from_file(path):
         f"Unsupported config file extension {suffix!r} for {path}: "
         "expected .json or .py"
     )
+
+
+def _event_to_json(event):
+    """Convert a domain.Event to the external JSON event object."""
+    if event.kind == domain.EventKind.INTERVAL:
+        return {
+            "kind": "interval",
+            "start_date": event.start_date.isoformat(),
+            "num_days": event.num_days,
+            "title": event.title,
+            "description": event.description,
+        }
+    return {
+        "kind": "target",
+        "target_date": event.target_date.isoformat(),
+        "title": event.title,
+        "description": event.description,
+    }
+
+
+def events_to_json_data(events):
+    """Serialize domain events to the external JSON config structure."""
+    return {"events": [_event_to_json(event) for event in events]}
+
+
+def save_events_to_json(path, events, append=False):
+    """Write events to a JSON config file atomically.
+
+    With append=True existing events are loaded and kept before the new
+    events; an invalid existing file raises ConfigError and is not changed.
+    """
+    path = Path(path)
+    all_events = []
+    if append and path.exists():
+        all_events.extend(load_events_from_json(path))
+    all_events.extend(events)
+
+    content = json.dumps(
+        events_to_json_data(all_events), ensure_ascii=False, indent=2
+    ) + "\n"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _write_text_atomic(path, content)
+
+
+def _write_text_atomic(path, content):
+    """Write UTF-8 text to path via a temporary file in the same directory."""
+    directory = os.path.dirname(os.path.abspath(path))
+    fd, temp_path = tempfile.mkstemp(
+        dir=directory, prefix=".config_", suffix=".tmp"
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as config_file:
+            config_file.write(content)
+        os.replace(temp_path, path)
+    except BaseException:
+        try:
+            os.unlink(temp_path)
+        except OSError:
+            pass
+        raise
 
 
 def load_events_from_json(path):

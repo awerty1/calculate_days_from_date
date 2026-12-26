@@ -1,14 +1,20 @@
 import contextlib
 import io
+import json
 import os
+import re
 import tempfile
+import textwrap
 import unittest
 from datetime import date
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from colorama import Fore, Style
 
+import config_loader
+import domain
 import logging_config
 import main as main_module
 
@@ -30,8 +36,8 @@ def warning_text():
     return (
         f"{YELLOW}\n"
         "====================================================================\n"
-        " IMPORTANT: Manual input data WILL NOT be saved to the source file!\n"
-        " Data will only be written to a separate report file.\n"
+        " IMPORTANT: Manual input data is NOT saved to the source file automatically!\n"
+        " You can optionally save it to a JSON config after manual input.\n"
         "====================================================================\n"
         f"{RESET_ALL}"
     )
@@ -42,47 +48,91 @@ def notice_text():
         f"{YELLOW}\n"
         "------------------------------------------------\n"
         " Notice: Manual input mode selected.\n"
-        " Results will only be saved to the report file.\n"
-        " For permanent data storage, use file mode (F).\n"
+        " Results will only be written to the report file.\n"
+        " After input you can save events to a JSON config.\n"
+        " Use file mode (F) to load that config next time.\n"
         "------------------------------------------------\n"
         f"{RESET_ALL}"
     )
 
 
-def console_hash_top():
-    return STYLED_HASH * 23 + RESET_ALL
+BLOCK_WIDTH = 80
 
 
-def console_hash_bottom(title):
-    return STYLED_HASH * 46 + "#" * (len(title) + 2) + RESET_ALL
+def hash_parts(title):
+    hash_count = BLOCK_WIDTH - len(title) - 2
+    left = hash_count // 2
+    right = hash_count - left
+    return left, right
 
 
-def file_hash_top():
-    return "#" * 23
+def console_hash_top(title):
+    left, right = hash_parts(title)
+    return (
+        STYLED_HASH * left + RESET_ALL,
+        STYLED_HASH * right + RESET_ALL,
+    )
 
 
-def file_hash_bottom(title):
-    return "#" * 46 + "#" * (len(title) + 2)
+def console_hash_bottom():
+    return STYLED_HASH * BLOCK_WIDTH + RESET_ALL
+
+
+def file_hash_top(title):
+    left, right = hash_parts(title)
+    return "#" * left, "#" * right
+
+
+def file_hash_bottom():
+    return "#" * BLOCK_WIDTH
+
+
+def _description_lines(text):
+    if not text or not text.strip():
+        return []
+    available = BLOCK_WIDTH - len("Description: ")
+    lines = []
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            if lines and lines[-1] != "":
+                lines.append("")
+            continue
+        for sentence in re.split(r"(?<=[.!?])\s+", line):
+            sentence = sentence.strip()
+            if sentence:
+                lines.extend(
+                    textwrap.wrap(
+                        sentence,
+                        width=available,
+                        break_long_words=False,
+                        break_on_hyphens=False,
+                    )
+                )
+    while lines and lines[-1] == "":
+        lines.pop()
+    return lines
 
 
 def console_description(text):
-    if not text:
+    lines = _description_lines(text)
+    if not lines:
         return f"{YELLOW}Description: NONE{RESET}"
-    sentences = []
-    current = []
-    for index, char in enumerate(text):
-        current.append(char)
-        if char == "." and (index == len(text) - 1 or text[index + 1] == " "):
-            sentences.append("".join(current).strip())
-            current = []
-    if current:
-        sentences.append("".join(current).strip())
-    if not sentences:
-        return f"{YELLOW}Description: NONE{RESET}"
-    result = f"{YELLOW}Description: {RESET}{sentences[0]}"
+    result = f"{YELLOW}Description: {RESET}{lines[0]}"
     indent = " " * len("Description: ")
-    for sentence in sentences[1:]:
-        result += f"\n{indent}{sentence}"
+    for line in lines[1:]:
+        result += f"\n{indent}{line}" if line else "\n"
+    return result
+
+
+def file_description(text):
+    lines = _description_lines(text)
+    if not lines:
+        return "Description: NONE"
+    result = f"Description: {lines[0]}"
+    indent = " " * len("Description: ")
+    for line in lines[1:]:
+        result += f"\n{indent}{line}" if line else "\n"
     return result
 
 
@@ -140,11 +190,12 @@ def expected_console_event(
     index=None,
     total=None,
 ):
-    top = console_hash_top()
-    bottom = console_hash_bottom(event_label(title, index, total))
+    plain_label = event_label(title, index, total)
+    left, right = console_hash_top(plain_label)
+    bottom = console_hash_bottom()
     label = console_event_label(title, index, total)
     return (
-        f"\n{top} {label} {top}\n"
+        f"\n{left} {label} {right}\n"
         f"{console_description(description)}\n"
         f"{console_details(num_day, start_date, target_date, days_passed)}\n"
         f"{status_console}\n"
@@ -164,12 +215,12 @@ def expected_file_event(
     index=None,
     total=None,
 ):
-    top = file_hash_top()
     label = event_label(title, index, total)
-    bottom = file_hash_bottom(label)
+    left, right = file_hash_top(label)
+    bottom = file_hash_bottom()
     return (
-        f"\n{top} {label} {top}\n"
-        f"Description: {description}\n"
+        f"\n{left} {label} {right}\n"
+        f"{file_description(description)}\n"
         f"You selected {num_day} days from the date {start_date}\n"
         f"Next payment date {target_date}, {days_passed} days have passed!\n"
         f"{status_file}\n"
@@ -186,11 +237,12 @@ def expected_console_target_event(
     index=None,
     total=None,
 ):
-    top = console_hash_top()
-    bottom = console_hash_bottom(event_label(title, index, total))
+    plain_label = event_label(title, index, total)
+    left, right = console_hash_top(plain_label)
+    bottom = console_hash_bottom()
     label = console_event_label(title, index, total)
     return (
-        f"\n{top} {label} {top}\n"
+        f"\n{left} {label} {right}\n"
         f"{console_description(description)}\n"
         f"Target date {RED}{target_date}{RESET}\n"
         f"{status_console}\n"
@@ -207,12 +259,12 @@ def expected_file_target_event(
     index=None,
     total=None,
 ):
-    top = file_hash_top()
     label = event_label(title, index, total)
-    bottom = file_hash_bottom(label)
+    left, right = file_hash_top(label)
+    bottom = file_hash_bottom()
     return (
-        f"\n{top} {label} {top}\n"
-        f"Description: {description}\n"
+        f"\n{left} {label} {right}\n"
+        f"{file_description(description)}\n"
         f"Target date {target_date}\n"
         f"{status_file}\n"
         f"{REMINDER}\n"
@@ -370,6 +422,7 @@ class TestMainFlowCharacterization(unittest.TestCase):
             ", ".join(str(event["num"]) for event in events),
             ", ".join(event["title"] for event in events),
             ", ".join(event["description"] for event in events),
+            "N",
         ]
 
         stdout = self._run_main(inputs)
@@ -663,6 +716,7 @@ class TestMainFlowCharacterization(unittest.TestCase):
             ", ".join(event["target"] for event in events),
             ", ".join(event["title"] for event in events),
             ", ".join(event["description"] for event in events),
+            "N",
         ]
 
         stdout = self._run_main(inputs)
@@ -699,6 +753,164 @@ class TestMainFlowCharacterization(unittest.TestCase):
         self.assertTrue(os.path.isfile(report_path))
         with open(report_path, encoding="utf-8") as report_file:
             self.assertEqual(report_file.read(), expected_report)
+
+    @staticmethod
+    def _manual_target_inputs(title, description, *save_answers):
+        return ["M", "T", "2026-06-20", title, description, *save_answers]
+
+    def _write_existing_json_config(self):
+        config_path = Path(self._tmp.name) / "existing.json"
+        config_path.write_text(
+            json.dumps(
+                {
+                    "events": [
+                        {
+                            "kind": "target",
+                            "target_date": "2026-06-18",
+                            "title": "existing",
+                        }
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+        return config_path
+
+    def test_manual_mode_save_to_default_json_config(self):
+        app_dir = Path(self._tmp.name)
+        with patch.object(
+            main_module.cli, "default_app_dir", return_value=app_dir
+        ):
+            stdout, result = self._run_main_result(
+                self._manual_target_inputs(
+                    "saved target", "Saved desc", "Y", ""
+                )
+            )
+
+        self.assertEqual(result, (0, True))
+        config_path = app_dir / "date_calculation.json"
+        self.assertTrue(config_path.is_file())
+        self.assertEqual(
+            config_loader.load_events_from_json(config_path),
+            [
+                domain.Event.target(
+                    "saved target", "Saved desc", date(2026, 6, 20)
+                )
+            ],
+        )
+        self.assertIn("Events saved to JSON config:", stdout)
+        self.assertIn(str(config_path), stdout)
+        self.assertTrue(os.path.isfile(self._report_path()))
+        self.assertIn(
+            f"Manual events saved to config: {config_path}",
+            self._read_log(),
+        )
+
+    def test_manual_mode_skip_save_keeps_config_absent(self):
+        app_dir = Path(self._tmp.name)
+        with patch.object(
+            main_module.cli, "default_app_dir", return_value=app_dir
+        ):
+            stdout, result = self._run_main_result(
+                self._manual_target_inputs("skip target", "", "N")
+            )
+
+        self.assertEqual(result, (0, True))
+        self.assertFalse((app_dir / "date_calculation.json").exists())
+        self.assertNotIn("Events saved to JSON config:", stdout)
+        self.assertTrue(os.path.isfile(self._report_path()))
+        self.assertIn("Manual config save skipped", self._read_log())
+
+    def test_manual_mode_save_appends_to_existing_config(self):
+        config_path = self._write_existing_json_config()
+
+        stdout, result = self._run_main_result(
+            self._manual_target_inputs(
+                "new target", "New desc", "Y", "existing.json", "A"
+            )
+        )
+
+        self.assertEqual(result, (0, True))
+        self.assertEqual(
+            config_loader.load_events_from_json(config_path),
+            [
+                domain.Event.target("existing", "", date(2026, 6, 18)),
+                domain.Event.target(
+                    "new target", "New desc", date(2026, 6, 20)
+                ),
+            ],
+        )
+        self.assertIn("Events saved to JSON config:", stdout)
+
+    def test_manual_mode_save_adds_json_extension_to_custom_path(self):
+        _, result = self._run_main_result(
+            self._manual_target_inputs(
+                "new target", "New desc", "Y", "gdgfgdf"
+            )
+        )
+
+        self.assertEqual(result, (0, True))
+        config_path = Path(self._tmp.name) / "gdgfgdf.json"
+        self.assertTrue(config_path.is_file())
+        self.assertFalse((Path(self._tmp.name) / "gdgfgdf").exists())
+        self.assertEqual(
+            config_loader.load_events_from_file(config_path),
+            [
+                domain.Event.target(
+                    "new target", "New desc", date(2026, 6, 20)
+                )
+            ],
+        )
+
+    def test_manual_mode_save_overwrites_existing_config(self):
+        config_path = self._write_existing_json_config()
+
+        _, result = self._run_main_result(
+            self._manual_target_inputs(
+                "new target", "New desc", "Y", "existing.json", "O"
+            )
+        )
+
+        self.assertEqual(result, (0, True))
+        self.assertEqual(
+            config_loader.load_events_from_json(config_path),
+            [
+                domain.Event.target(
+                    "new target", "New desc", date(2026, 6, 20)
+                )
+            ],
+        )
+
+    def test_manual_mode_save_cancel_at_existing_config_keeps_it(self):
+        config_path = self._write_existing_json_config()
+        original = config_path.read_text(encoding="utf-8")
+
+        _, result = self._run_main_result(
+            self._manual_target_inputs(
+                "new target", "New desc", "Y", "existing.json", "Q"
+            )
+        )
+
+        self.assertEqual(result, (0, True))
+        self.assertEqual(config_path.read_text(encoding="utf-8"), original)
+        self.assertTrue(os.path.isfile(self._report_path()))
+        self.assertIn("Manual config save cancelled:", self._read_log())
+
+    def test_manual_mode_save_error_still_generates_report(self):
+        config_path = Path(self._tmp.name) / "existing.json"
+        config_path.write_text("{broken", encoding="utf-8")
+
+        stdout, result = self._run_main_result(
+            self._manual_target_inputs(
+                "new target", "New desc", "Y", "existing.json", "A"
+            )
+        )
+
+        self.assertEqual(result, (1, True))
+        self.assertIn(f"{RED}Config save error:", stdout)
+        self.assertEqual(config_path.read_text(encoding="utf-8"), "{broken")
+        self.assertTrue(os.path.isfile(self._report_path()))
+        self.assertIn("Config save error:", self._read_log())
 
     def test_file_mode_mixed_interval_and_target_events(self):
         config_path = self._write_config(

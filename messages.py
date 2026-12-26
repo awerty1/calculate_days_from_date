@@ -1,3 +1,6 @@
+import re
+import textwrap
+
 from colorama import Fore, Style
 
 from domain import EventKind, RemainingStatus
@@ -13,23 +16,50 @@ class MessageFormatter:
         self.newline = "\n"
         self.sep_count_gl = 68
         self.sep_count_m = 48
-        # Set up hash symbols
-        self.mult_hash = 23
-        self.mult = 2
+        # Event block width (inner content width for the border/description)
+        self.block_width = 80
+        self.min_hash_side = 3
+        self.description_prefix = "Description: "
 
-    def create_hash_symbols(self, title):
-        """Generates all hash symbols for formatting with dynamic length"""
-        title_length = len(title) + self.mult
+    def _block_width_for_label(self, label):
+        """Return a block width that fits label with at least min_hash_side."""
+        return max(
+            self.block_width,
+            len(label) + 2 + 2 * self.min_hash_side,
+        )
+
+    def report_block_width(self, results):
+        """Return the common block width for all results in a report."""
+        if not results:
+            return self.block_width
+        total = len(results)
+        return max(
+            self._block_width_for_label(
+                self._event_label(result.event.title, index, total)
+            )
+            for index, result in enumerate(results, start=1)
+        )
+
+    def create_hash_symbols(self, title, width=None):
+        """Generates all hash symbols for formatting with fixed block width."""
+        if width is None:
+            block_width = self._block_width_for_label(title)
+        else:
+            block_width = max(width, len(title) + 2)
+        hash_count = block_width - len(title) - 2
+        left_count = hash_count // 2
+        right_count = hash_count - left_count
         style_br_fore_wt = Style.BRIGHT + Fore.WHITE + "#"
         return {
             'console': {
-                'top': style_br_fore_wt * self.mult_hash + Style.RESET_ALL,
-                'bottom': style_br_fore_wt * (self.mult_hash * self.mult)
-                          + ("#" * title_length) + Style.RESET_ALL
+                'top': style_br_fore_wt * left_count + Style.RESET_ALL,
+                'top_right': style_br_fore_wt * right_count + Style.RESET_ALL,
+                'bottom': style_br_fore_wt * block_width + Style.RESET_ALL
             },
             'file': {
-                'top': "#" * self.mult_hash,
-                'bottom': "#" * (self.mult_hash * self.mult) + ("#" * title_length)
+                'top': "#" * left_count,
+                'top_right': "#" * right_count,
+                'bottom': "#" * block_width
             }
         }
 
@@ -37,8 +67,8 @@ class MessageFormatter:
         """Warning about manual data entry"""
         return (
             f"{Fore.YELLOW}{self.newline}{self.sep_gl * self.sep_count_gl}{self.newline}"
-            f" IMPORTANT: Manual input data WILL NOT be saved to the source file!{self.newline}"
-            f" Data will only be written to a separate report file.{self.newline}"
+            f" IMPORTANT: Manual input data is NOT saved to the source file automatically!{self.newline}"
+            f" You can optionally save it to a JSON config after manual input.{self.newline}"
             f"{self.sep_gl * self.sep_count_gl}{self.newline}{Style.RESET_ALL}"
         )
 
@@ -47,8 +77,9 @@ class MessageFormatter:
         return (
             f"{Fore.YELLOW}{self.newline}{self.sep_m * self.sep_count_m}{self.newline}"
             f" Notice: Manual input mode selected.{self.newline}"
-            f" Results will only be saved to the report file.{self.newline}"
-            f" For permanent data storage, use file mode (F).{self.newline}"
+            f" Results will only be written to the report file.{self.newline}"
+            f" After input you can save events to a JSON config.{self.newline}"
+            f" Use file mode (F) to load that config next time.{self.newline}"
             f"{self.sep_m * self.sep_count_m}{self.newline}{Style.RESET_ALL}"
         )
 
@@ -116,6 +147,56 @@ class MessageFormatter:
             f"{Fore.RED}Invalid choice: {Fore.BLUE}{choice}{Fore.RESET}"
             f"{Fore.RED}. Please enter I, T or Q.{Fore.RESET}"
         )
+
+    def save_manual_config_prompt(self):
+        """Prompt to optionally save manual events to a JSON config"""
+        return (
+            f"Save these events to the JSON config? "
+            f"({Fore.GREEN}Y{Fore.RESET}/{Fore.RED}N{Fore.RESET}): "
+        )
+
+    def invalid_yes_no(self, choice):
+        """Message about an invalid yes/no choice"""
+        return (
+            f"{Fore.RED}Invalid input choice({choice}). Please enter Y or N.{Fore.RESET}"
+        )
+
+    def config_path_prompt(self, default_path):
+        """Prompt for the JSON config path to save manual events to"""
+        return (
+            f"Enter JSON config path (default: {Fore.GREEN}{default_path}{Fore.RESET}, "
+            f"or '{Fore.RED}Q{Fore.RESET}' to skip saving): "
+        )
+
+    def existing_config_prompt(self, path):
+        """Prompt for the action when the target config already exists"""
+        return (
+            f"Config file already exists: {Fore.YELLOW}{path}{Fore.RESET}{self.newline}"
+            f"Append ({Fore.GREEN}A{Fore.RESET}), overwrite ({Fore.GREEN}O{Fore.RESET}) "
+            f"or cancel ('{Fore.RED}Q{Fore.RESET}')? "
+        )
+
+    def invalid_config_action(self, choice):
+        """Message about an invalid existing-config action"""
+        return (
+            f"{Fore.RED}Invalid choice: {Fore.BLUE}{choice}{Fore.RESET}"
+            f"{Fore.RED}. Please enter A, O or Q.{Fore.RESET}"
+        )
+
+    def invalid_config_path(self, path):
+        """Message about a config path with an unsupported extension"""
+        return (
+            f"{Fore.RED}Config path must use the .json extension: "
+            f"{Fore.BLUE}{path}{Fore.RESET}"
+        )
+
+    def manual_config_saved(self, path):
+        """Message shown after manual events were saved to a JSON config"""
+        return f"{Fore.GREEN}Events saved to JSON config: {path}{Fore.RESET}"
+
+    def config_save_error(self, error):
+        """Message about a failure to save manual events to a JSON config"""
+        return f"{Fore.RED}Config save error: {error}{Fore.RESET}"
 
     def input_start_date_prompt(self):
         """Prompt for a list of start dates"""
@@ -199,18 +280,22 @@ class MessageFormatter:
             f"{Fore.RED}. Number of elements in each list must be equal.{Fore.RESET}"
         )
 
-    def event_header(self, title, hash_symbol_top):
+    def event_header(self, title, hash_symbol_top, hash_symbol_top_right=None):
         """Event Title"""
-        return f"\n{hash_symbol_top} {title} {hash_symbol_top}"
+        if hash_symbol_top_right is None:
+            hash_symbol_top_right = hash_symbol_top
+        return f"\n{hash_symbol_top} {title} {hash_symbol_top_right}"
 
     def _event_label(self, title, index=None, total=None):
         """Return the plain event header label with an optional [N/M] prefix."""
+        title = title.strip()
         if index is None or total is None or total <= 1:
             return title
         return f"[{index}/{total}] {title}"
 
     def _console_event_label(self, title, index=None, total=None):
         """Return the console event header label with a yellow number prefix."""
+        title = title.strip()
         if index is None or total is None or total <= 1:
             return title
         return f"{Fore.YELLOW}[{index}/{total}]{Fore.RESET} {title}"
@@ -269,38 +354,60 @@ class MessageFormatter:
         file_msg = msg  # 4 file same msg
         return msg, file_msg
 
-    def event_description(self, description):
-        """Format event description with proper sentence splitting and indentation"""
-        if not description:
+    def _description_lines(self, description, width=None):
+        """Wrap a description into content lines with preserved line breaks."""
+        if not description or not description.strip():
+            return []
+        block_width = self.block_width if width is None else width
+        available = max(1, block_width - len(self.description_prefix))
+        lines = []
+        for raw_line in description.splitlines():
+            line = raw_line.strip()
+            if not line:
+                if lines and lines[-1] != "":
+                    lines.append("")
+                continue
+            sentences = re.split(r"(?<=[.!?])\s+", line)
+            for sentence in sentences:
+                sentence = sentence.strip()
+                if not sentence:
+                    continue
+                wrapped = textwrap.wrap(
+                    sentence,
+                    width=available,
+                    break_long_words=False,
+                    break_on_hyphens=False,
+                )
+                lines.extend(wrapped or [""])
+        while lines and lines[-1] == "":
+            lines.pop()
+        return lines
+
+    def event_description(self, description, width=None):
+        """Format event description for console with sentence lines and wrapping."""
+        lines = self._description_lines(description, width=width)
+        if not lines:
             return f"{Fore.YELLOW}Description: NONE{Fore.RESET}"
 
-        # Split sentences while preserving original dots
-        sentences = []
-        current_sentence = []
-        for i, char in enumerate(description):
-            current_sentence.append(char)
-            # Check for sentence end (dot followed by space or end of string)
-            if char == '.' and (i == len(description) - 1 or description[i + 1] == ' '):
-                sentences.append(''.join(current_sentence).strip())
-                current_sentence = []
+        indent = " " * len(self.description_prefix)
+        formatted_lines = [
+            f"{Fore.YELLOW}{self.description_prefix}{Fore.RESET}{lines[0]}"
+        ]
+        for line in lines[1:]:
+            formatted_lines.append(f"{indent}{line}" if line else "")
+        return "\n".join(formatted_lines)
 
-        # Add any remaining text as last sentence
-        if current_sentence:
-            sentences.append(''.join(current_sentence).strip())
+    def description_file(self, description, width=None):
+        """Format event description for the report file without colors."""
+        lines = self._description_lines(description, width=width)
+        if not lines:
+            return f"{self.description_prefix}NONE"
 
-        # Format with indentation
-        if not sentences:
-            return f"{Fore.YELLOW}Description: NONE{Fore.RESET}"
-
-        # First line
-        formatted_description = f"{Fore.YELLOW}Description: {Fore.RESET}{sentences[0]}"
-
-        # Subsequent lines with indentation
-        indent = " " * (len("Description: "))
-        for sentence in sentences[1:]:
-            formatted_description += f"\n{indent}{sentence}"
-
-        return formatted_description
+        indent = " " * len(self.description_prefix)
+        formatted_lines = [f"{self.description_prefix}{lines[0]}"]
+        for line in lines[1:]:
+            formatted_lines.append(f"{indent}{line}" if line else "")
+        return "\n".join(formatted_lines)
 
     def _status_messages(self, result):
         """Return (console_msg, file_msg) for a calculated event result."""
@@ -314,13 +421,16 @@ class MessageFormatter:
             return self.days_remaining_soon(result_date, result.days_until)
         return self.days_remaining_long()
 
-    def console_event_block(self, result, index=None, total=None):
+    def console_event_block(self, result, index=None, total=None, width=None):
         """Render the complete console block for a calculated event."""
         event = result.event
         result_date = result.target_date.isoformat()
         plain_label = self._event_label(event.title, index, total)
         display_label = self._console_event_label(event.title, index, total)
-        hash_symbols = self.create_hash_symbols(plain_label)
+        block_width = (
+            self._block_width_for_label(plain_label) if width is None else width
+        )
+        hash_symbols = self.create_hash_symbols(plain_label, width=block_width)
         status_console, _ = self._status_messages(result)
 
         if event.kind == EventKind.INTERVAL:
@@ -334,20 +444,25 @@ class MessageFormatter:
             details_console, _ = self.target_date_details(result_date)
 
         return "\n".join([
-            self.event_header(display_label, hash_symbols['console']['top']),
-            self.event_description(event.description),
+            self.event_header(
+                display_label,
+                hash_symbols['console']['top'],
+                hash_symbols['console']['top_right'],
+            ),
+            self.event_description(event.description, width=block_width),
             details_console,
             status_console,
             self.payment_reminder(),
             self.event_footer(hash_symbols['console']['bottom']),
         ])
 
-    def file_event_block(self, result, index=None, total=None):
+    def file_event_block(self, result, index=None, total=None, width=None):
         """Render the report-file block for a calculated event."""
         event = result.event
         result_date = result.target_date.isoformat()
         label = self._event_label(event.title, index, total)
-        hash_symbols = self.create_hash_symbols(label)
+        block_width = self._block_width_for_label(label) if width is None else width
+        hash_symbols = self.create_hash_symbols(label, width=block_width)
         _, status_file = self._status_messages(result)
 
         if event.kind == EventKind.INTERVAL:
@@ -361,18 +476,22 @@ class MessageFormatter:
             _, details_file = self.target_date_details(result_date)
 
         return (
-            f"\n{hash_symbols['file']['top']} {label} {hash_symbols['file']['top']}\n"
-            f"Description: {event.description}\n"
+            f"\n{hash_symbols['file']['top']} {label} "
+            f"{hash_symbols['file']['top_right']}\n"
+            f"{self.description_file(event.description, width=block_width)}\n"
             f"{details_file}"
             f"{status_file}\n"
             f"{self.payment_reminder()}{self.newline}"
             f"{hash_symbols['file']['bottom']}\n"
         )
 
-    def file_report(self, results):
+    def file_report(self, results, width=None):
         """Render the complete report file content for all results."""
         total = len(results)
+        block_width = self.report_block_width(results) if width is None else width
         return "".join(
-            self.file_event_block(result, index=index, total=total)
+            self.file_event_block(
+                result, index=index, total=total, width=block_width
+            )
             for index, result in enumerate(results, start=1)
         )

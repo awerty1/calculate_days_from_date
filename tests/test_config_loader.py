@@ -3,6 +3,7 @@ import os
 import tempfile
 import unittest
 from datetime import date
+from pathlib import Path
 from types import SimpleNamespace
 
 import config_loader
@@ -766,6 +767,108 @@ class TestLoadEventsFromFile(unittest.TestCase):
         message = str(context.exception)
         self.assertIn("Unsupported config file extension", message)
         self.assertIn(".json or .py", message)
+
+
+class TestSaveEventsToJson(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp_path = Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_events_to_json_data_serializes_both_kinds(self):
+        events = [
+            domain.Event.interval("alpha", "Alpha desc", date(2026, 6, 10), 8),
+            domain.Event.target("beta", "", date(2027, 1, 15)),
+        ]
+
+        self.assertEqual(
+            config_loader.events_to_json_data(events),
+            {
+                "events": [
+                    {
+                        "kind": "interval",
+                        "start_date": "2026-06-10",
+                        "num_days": 8,
+                        "title": "alpha",
+                        "description": "Alpha desc",
+                    },
+                    {
+                        "kind": "target",
+                        "target_date": "2027-01-15",
+                        "title": "beta",
+                        "description": "",
+                    },
+                ]
+            },
+        )
+
+    def test_save_events_to_json_roundtrip_unicode_and_creates_dirs(self):
+        path = self.tmp_path / "nested" / "config.json"
+        events = [
+            domain.Event.interval(
+                "Платёж", "Описание", date(2026, 6, 10), -3
+            ),
+            domain.Event.target("Meter", "", date(2027, 1, 15)),
+        ]
+
+        config_loader.save_events_to_json(path, events)
+
+        self.assertEqual(config_loader.load_events_from_json(path), events)
+        text = path.read_text(encoding="utf-8")
+        self.assertIn('"title": "Платёж"', text)
+        self.assertTrue(text.endswith("\n"))
+
+    def test_save_events_to_json_overwrites_by_default(self):
+        path = self.tmp_path / "config.json"
+        first = domain.Event.target("first", "", date(2026, 6, 20))
+        second = domain.Event.target("second", "", date(2026, 6, 21))
+        config_loader.save_events_to_json(path, [first])
+
+        config_loader.save_events_to_json(path, [second])
+
+        self.assertEqual(
+            config_loader.load_events_from_json(path), [second]
+        )
+
+    def test_save_events_to_json_append_keeps_existing_events_first(self):
+        path = self.tmp_path / "config.json"
+        existing = domain.Event.target("existing", "", date(2026, 6, 20))
+        added = [
+            domain.Event.interval("alpha", "A", date(2026, 6, 10), 8),
+            domain.Event.target("beta", "B", date(2027, 1, 15)),
+        ]
+        config_loader.save_events_to_json(path, [existing])
+
+        config_loader.save_events_to_json(path, added, append=True)
+
+        self.assertEqual(
+            config_loader.load_events_from_json(path),
+            [existing, *added],
+        )
+
+    def test_save_events_to_json_append_missing_file_creates_it(self):
+        path = self.tmp_path / "config.json"
+        events = [domain.Event.target("beta", "", date(2027, 1, 15))]
+
+        config_loader.save_events_to_json(path, events, append=True)
+
+        self.assertEqual(config_loader.load_events_from_json(path), events)
+
+    def test_save_events_to_json_append_invalid_existing_keeps_file(self):
+        path = self.tmp_path / "config.json"
+        path.write_text("{broken", encoding="utf-8")
+
+        with self.assertRaises(config_loader.ConfigError):
+            config_loader.save_events_to_json(
+                path,
+                [domain.Event.target("beta", "", date(2027, 1, 15))],
+                append=True,
+            )
+
+        self.assertEqual(path.read_text(encoding="utf-8"), "{broken")
+        self.assertEqual(list(self.tmp_path.iterdir()), [path])
 
 
 if __name__ == "__main__":

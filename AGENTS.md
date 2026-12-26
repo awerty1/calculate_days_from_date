@@ -11,8 +11,11 @@
   показывает, сколько дней осталось до даты или прошло после неё.
 
 Если событий в отчёте больше одного, заголовок каждого блока в консоли и файле содержит номер
-`[N/M] title` (например `####################### [1/2] phone #######################`); номер
-жёлтый только в консоли, в файл ANSI-цвета не пишутся. Для одиночного события номер не выводится.
+`[N/M] title` (например `################################# [1/2] phone #################################`);
+номер жёлтый только в консоли, в файл ANSI-цвета не пишутся. Для одиночного события номер не выводится.
+Все блоки одного отчёта имеют общую ширину: базовая — 80 символов, при длинном заголовке
+расширяется по самому длинному `[N/M] title` (не менее 3 `#` с каждой стороны). Заголовки событий
+обрезаются по краям (`strip`).
 
 Программа печатает отформатированный отчёт в консоль и сохраняет его в текстовый файл в
 `<base_dir>/YYYY-MM-DD/output_YYYY-MM-DD[_N].txt`. По умолчанию `<base_dir>` —
@@ -27,8 +30,9 @@ CLI-аргументы (`cli.py`): `--config PATH` (`.json` или legacy `.py`)
 уровень по умолчанию `INFO`, переопределяется переменной окружения `CALCDAYS_LOG_LEVEL`.
 
 Режимы ввода (выбор в главном меню):
-- `M` — ручной ввод (данные не сохраняются в исходники/конфиг, только в отчёт); после выбора
-  режима спрашивается тип события: `I` (интервал) или `T` (целевая дата);
+- `M` — ручной ввод (данные не сохраняются в исходники автоматически, только в отчёт; после ввода
+  можно по запросу сохранить события в JSON-конфиг); после выбора режима спрашивается тип события:
+  `I` (интервал) или `T` (целевая дата);
 - `F` — чтение событий из JSON (`date_calculation.json` или путь из `--config`) либо legacy
   Python-конфига (`date_calculation.py`); примеры — `date_calculation_example.json` и
   `date_calculation_example.py`;
@@ -46,11 +50,11 @@ CLI-аргументы (`cli.py`): `--config PATH` (`.json` или legacy `.py`)
 
 | Файл | Назначение |
 | --- | --- |
-| `main.py` | Тонкий CLI: `select_mode`, `collect_events`, `render_and_save`, `main(today=None, config_path=None, history_dir=None)` → `(exit_code, wait_for_enter)`, `run_cli(...)`. Без расчётов, цветов и длинных шаблонов. |
+| `main.py` | Тонкий CLI: `select_mode`, `collect_events`, `maybe_save_manual_config`, `render_and_save`, `main(today=None, config_path=None, history_dir=None)` → `(exit_code, wait_for_enter)`, `run_cli(...)`. Без расчётов, цветов и длинных шаблонов. |
 | `cli.py` | `argparse` (`--config`, `--history-dir`), `default_app_dir`/`default_history_dir` (`sys.frozen` → папка exe, иначе корень проекта; история по умолчанию — `<app_dir>/Dates_from_history`), `find_default_config` (JSON → legacy `.py` → `ConfigError`), `parse_args`, `run` (лениво импортирует `main`, чтобы избежать цикла). |
 | `domain.py` | Чистое ядро: `Event` (`EventKind.INTERVAL`/`TARGET`, фабрики `Event.interval`/`Event.target`), `EventResult`, `RemainingStatus`, исключения, `parse_date`, `add_days`, `days_since`, `days_until`, `classify_remaining`, `calculate_event(s)`. Без I/O и цветов. |
-| `config_loader.py` | `load_events_from_module(module)`, `load_events_from_json(path)`, `load_events_from_py(path)`, `load_events_from_file(path)` (выбор `.json`/legacy `.py` по расширению) и `ConfigError`: JSON-схема `events` (`kind` interval/target), legacy-списки и `target_events`, проверка атрибутов/ключей/типов/длин, сборка `domain.Event`. Без печати, `colorama` и жёсткого импорта `date_calculation.py`. |
-| `input_utils.py` | Ручной ввод (циклы без рекурсии): `input_start_date`, `input_target_dates`, `input_num_days`, `input_titles`, `input_descriptions`, `input_manual` (выбор `I`/`T`/`Q`) → `list[domain.Event] | None`. Без `colorama`. |
+| `config_loader.py` | `load_events_from_module(module)`, `load_events_from_json(path)`, `load_events_from_py(path)`, `load_events_from_file(path)` (выбор `.json`/legacy `.py` по расширению), `events_to_json_data(events)`, `save_events_to_json(path, events, append=False)` (атомарная запись UTF-8, при `append` валидирует существующий JSON) и `ConfigError`: JSON-схема `events` (`kind` interval/target), legacy-списки и `target_events`, проверка атрибутов/ключей/типов/длин, сборка `domain.Event`. Без печати, `colorama` и жёсткого импорта `date_calculation.py`. |
+| `input_utils.py` | Ручной ввод (циклы без рекурсии): `input_start_date`, `input_target_dates`, `input_num_days`, `input_titles`, `input_descriptions`, `input_manual` (выбор `I`/`T`/`Q`) → `list[domain.Event] | None`; промпты сохранения `input_save_manual_config` (`Y`/`N`, пусто = `N`), `input_config_path` (пусто = путь по умолчанию, `Q` = отмена; без расширения добавляется `.json`, иное расширение отклоняется с переспросом), `input_existing_config_action` (`A`/`O`/`Q`). Без `colorama`. |
 | `messages.py` | Класс `MessageFormatter`: все тексты/форматирование (цвета, разделители, `#`-заголовки), блоки события `console_event_block`, `file_event_block`, `file_report`. |
 | `file_utils.py` | `create_output_filename(today, base_dir='Dates_from_history')` — создаёт каталог и возвращает свободный путь `output_<date>[_N].txt`; `write_report(filename, content)` — атомарная запись UTF-8 через временный файл. |
 | `logging_config.py` | Настройка `logging`: `default_log_dir`, `log_path`, `resolve_log_level`, `configure_logging(report_date, log_dir=None, level=None)`, `get_logger`, `close_logging`; файл `<app_dir>/logs/calc_days_<date>.log` в UTF-8, формат `дата время УРОВЕНЬ сообщение`, уровень из `CALCDAYS_LOG_LEVEL` (по умолчанию `INFO`). Без печати и `colorama`. |
@@ -59,7 +63,7 @@ CLI-аргументы (`cli.py`): `--config PATH` (`.json` или legacy `.py`)
 | `date_calculation_example.json` | Пример JSON-конфига (interval + target) для режима `F`; в репозитории и в `datas` spec. |
 | `date_calculation_example.py` | Legacy Python-пример для режима `F`; хранится в репозитории. |
 | `tests/` | Юнит- и характеризационные тесты (`unittest`): домен, сообщения, ввод, файлы, логирование, конфиги, CLI, сквозной `main()`. |
-| `CalcDays.spec` | Локальная конфигурация PyInstaller (one-file exe `dist/CalcDays.exe`): `hiddenimports` и примеры в `datas`; личные конфиги не вшиваются. Игнорируется git (`*.spec`). |
+| `CalcDays.spec` | Конфигурация PyInstaller (one-file exe `dist/CalcDays.exe`): `hiddenimports` и примеры в `datas`; личные конфиги не вшиваются. В git отслеживается (`.gitignore`: `*.spec` + `!CalcDays.spec`). |
 | `Readme.md` | Пользовательская документация, форматы конфигов, примеры вывода, TODO-список. |
 | `refactor.txt` | Черновик/заметки, в `.gitignore`. |
 
@@ -68,13 +72,21 @@ CLI-аргументы (`cli.py`): `--config PATH` (`.json` или legacy `.py`)
 - `domain.py` — нижний слой: не импортирует другие модули проекта, не печатает, не читает ввод/файлы,
   не использует `colorama`; валидирует инварианты `Event` в `__post_init__`.
 - `messages.py` — только тексты и форматирование; зависит от `domain` и `colorama`; не выполняет
-  расчётов и файлового I/O. `console_event_block(result, index=None, total=None)` и
-  `file_event_block(result, index=None, total=None)` добавляют префикс `[index/total]` только при
-  `total > 1`; `file_report(results)` нумерует все блоки сам.
-- `config_loader.py` — чтение/валидация JSON и legacy `.py`, возвращает `list[domain.Event]`;
+  расчётов и файлового I/O. `console_event_block(result, index=None, total=None, width=None)` и
+  `file_event_block(result, index=None, total=None, width=None)` добавляют префикс `[index/total]`
+  только при `total > 1`; `width` (по умолчанию ширина по своему заголовку) задаёт общую ширину
+  блока; `file_report(results, width=None)` нумерует все блоки сам и по умолчанию берёт
+  `report_block_width(results)` (максимум из 80 и длины самого длинного `[N/M] title` + 8).
+  Описание в консоли (`event_description`) и файле (`description_file`) форматируется одинаково:
+  `Description: ` на первой строке, продолжение с отступом 13 пробелов, явные `\n` сохраняются,
+  предложения (`[.!?]` + пробел) начинаются с новой строки, длинные строки переносятся по словам
+  на ширину `block_width - 13` (`textwrap`, без разрыва слов/дефисов); пустое описание — `NONE`.
+- `config_loader.py` — чтение/валидация JSON и legacy `.py`, возвращает `list[domain.Event]`, а также
+  сериализация/атомарная запись JSON (`events_to_json_data`, `save_events_to_json`);
   зависит от `domain`; не печатает и не импортирует `colorama`/`date_calculation.py`.
-- `input_utils.py` — интерактивный ввод; использует `domain.parse_date` и `MessageFormatter`;
-  не импортирует `colorama` и не использует рекурсию для повторов.
+- `input_utils.py` — интерактивный ввод и промпты сохранения ручного конфига; использует
+  `domain.parse_date` и `MessageFormatter`; не импортирует `colorama` и не использует рекурсию для
+  повторов.
 - `file_utils.py` — только файловые операции отчётов (stdlib); не печатает и не импортирует `colorama`.
 - `logging_config.py` — настройка стандартного `logging` для файлового лога; использует `cli.default_app_dir`
   для пути по умолчанию; не печатает и не импортирует `colorama`.
@@ -122,6 +134,14 @@ CLI-аргументы (`cli.py`): `--config PATH` (`.json` или legacy `.py`)
    `manual_quit_hint()`, спрашивает тип события (`I`/`T`/`Q`) и возвращает `list[domain.Event]`
    либо `None` при `Q`. Для `I` — четыре списка равной длины (иначе повтор с начала); для `T` —
    `target_dates`, `titles`, `descriptions` равной длины. Ошибки формата дат/чисел переспрашиваются.
+   После непустых событий `maybe_save_manual_config`: `input_save_manual_config` (`Y`/`N`, пусто =
+   `N`), при `Y` — `input_config_path` (пусто = `<app_dir>/date_calculation.json`, `Q` = отмена;
+   путь без расширения получает `.json`, путь с другим расширением отклоняется и переспрашивается),
+   при существующем файле — `input_existing_config_action` (`A` = дополнить, `O` = перезаписать,
+   `Q` = отмена); запись через `config_loader.save_events_to_json` в схеме `{"events": [...]}`
+   (UTF-8, атомарно; `description` пишется всегда). `--config` путь сохранения по умолчанию не меняет.
+   Ошибка сохранения (`ConfigError`/`OSError`) печатается `config_save_error`, логируется, отчёт
+   всё равно формируется, `main()` возвращает `(1, True)`.
 3. Режим `F`: `collect_events("F", config_path)` берёт явный путь или `cli.find_default_config()`
    (`date_calculation.json` → legacy `date_calculation.py` в папке exe/корне проекта) и вызывает
    `config_loader.load_events_from_file(path)`: `.json` — схема `{"events": [...]}` с `kind`
@@ -129,12 +149,15 @@ CLI-аргументы (`cli.py`): `--config PATH` (`.json` или legacy `.py`)
    и необязательный `target_events`. `ConfigError`/`InvalidDateError` печатаются через
    `MessageFormatter` и завершают сценарий без traceback.
 4. `render_and_save(events, today, msg, history_dir=None)`: `domain.calculate_events(events, today)` →
-   `msg.file_report(results)` (рендер до записи; нумерует блоки `[N/M]`) → база отчётов `history_dir` или
-   `cli.default_history_dir()` (`<app_dir>/Dates_from_history`) →
+   `block_width = msg.report_block_width(results)` → `msg.file_report(results, width=block_width)`
+   (рендер до записи; нумерует блоки `[N/M]`; описания переносятся по ширине блока) → база отчётов
+   `history_dir` или `cli.default_history_dir()` (`<app_dir>/Dates_from_history`) →
    `file_utils.create_output_filename(today, base_dir=...)` →
    `file_utils.write_report(name, content)` → запись в лог пути отчёта → печать
-   `msg.console_event_block(result, index=index, total=len(results))` для каждого результата.
-   `main()` возвращает `(exit_code, wait_for_enter)`: успешный отчёт — `(0, True)`,
+   `msg.console_event_block(result, index=index, total=len(results), width=block_width)` для каждого
+   результата.
+   `main()` возвращает `(exit_code, wait_for_enter)`: успешный отчёт — `(0, True)`, успешный отчёт
+   с ошибкой сохранения ручного конфига — `(1, True)`,
    выход по `Q` — `(0, False)`, ошибки `ConfigError`/`InvalidDateError`/`DateOverflowError`/`OSError`
    и `KeyboardInterrupt`/`EOFError` — сообщение через `MessageFormatter`, `(1, False)` и без traceback.
    `run_cli()` ждёт Enter только при `wait_for_enter`; `__main__` в `main.py` вызывает
@@ -169,7 +192,7 @@ CLI-аргументы (`cli.py`): `--config PATH` (`.json` или legacy `.py`)
   берут логгер через `logging_config.get_logger()`, консольный вывод не меняется.
 - При добавлении нового модуля, который импортируется в рантайме, добавьте его в `hiddenimports` в `CalcDays.spec`.
 - Не коммитьте личные `date_calculation.py`, `date_calculation.json`, а также `Dates_from_history/`,
-  `logs/`, `refactor.txt`, `.venv/`, `build/`, `dist/`.
+  `logs/`, `refactor.txt`, `.venv/`, `build/`, `dist/` (исключение — отслеживаемый `CalcDays.spec`).
 - Новые файлы сохраняйте в UTF-8 (в проекте есть исключения: `requirements.txt` в UTF-16 LE).
 
 ## Подводные камни
