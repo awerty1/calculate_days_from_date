@@ -199,6 +199,61 @@ def input_config_path(default_path):
         print(_msg.invalid_config_path(path))
 
 
+def input_export_ics():
+    """Ask whether to export upcoming events to .ics; returns Y or N."""
+    while True:
+        raw_choice = input(_msg.export_ics_prompt()).strip()
+        choice = raw_choice.upper()
+        if choice in ("Y", "N"):
+            return choice
+        if not raw_choice:
+            return "N"
+        print(_msg.invalid_yes_no(raw_choice))
+
+
+def input_ics_path(default_path):
+    """Ask for an .ics path; empty uses default, Q skips export.
+
+    Relative paths are resolved against the directory containing
+    default_path (normally <app_dir>/ics). A path without an extension gets
+    '.ics' appended; paths with another extension are rejected and the prompt
+    is repeated.
+    """
+    default_path = Path(default_path)
+    default_dir = default_path.parent
+    while True:
+        raw_path = input(_msg.ics_path_prompt(default_path)).strip()
+        if raw_path.upper() == "Q":
+            return None
+        if not raw_path:
+            return default_path
+        entered = Path(raw_path).expanduser()
+        path = entered if entered.is_absolute() else default_dir / entered
+        last_part = raw_path.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+        is_directory = (
+            path.is_dir()
+            or raw_path.endswith(("/", "\\"))
+            or last_part in (".", "..")
+        )
+        if is_directory:
+            return path / "calendar.ics"
+        if not path.suffix:
+            return path.with_name(path.name + ".ics")
+        if path.suffix.lower() == ".ics":
+            return path
+        print(_msg.invalid_ics_path(path))
+
+
+def input_existing_ics_action(path):
+    """Ask what to do with an existing .ics file: O or Q."""
+    while True:
+        raw_choice = input(_msg.existing_ics_prompt(path)).strip()
+        choice = raw_choice.upper()
+        if choice in ("O", "Q"):
+            return choice
+        print(_msg.invalid_ics_action(raw_choice))
+
+
 def input_existing_config_action(path):
     """Ask what to do with an existing config: A, O or Q."""
     while True:

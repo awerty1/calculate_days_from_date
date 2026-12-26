@@ -296,6 +296,12 @@ class TestMainFlowCharacterization(unittest.TestCase):
             config_file.write(content)
         return path
 
+    def _write_json_config(self, events, name="events.json"):
+        path = os.path.join(self._tmp.name, name)
+        with open(path, "w", encoding="utf-8") as config_file:
+            json.dump({"events": events}, config_file, ensure_ascii=False)
+        return path
+
     def _run_main(self, inputs, today=date(2026, 6, 15), config_path=None):
         stdout, _ = self._run_main_result(
             inputs, today=today, config_path=config_path
@@ -311,7 +317,9 @@ class TestMainFlowCharacterization(unittest.TestCase):
         # main() is called directly, so the final "Press Enter" input from
         # the __main__ block must not run. Any extra input() call fails the test.
         # Passing today keeps dates deterministic without touching date.today().
-        iterator = iter(inputs)
+        # The extra "N" declines the interactive .ics export prompt; an unused
+        # trailing item is harmless for tests that never reach that prompt.
+        iterator = iter([*inputs, "N"])
 
         def fake_input(prompt=""):
             try:
@@ -1070,7 +1078,7 @@ class TestMainFlowCharacterization(unittest.TestCase):
         output = io.StringIO()
         with patch.object(
             main_module.cli, "default_app_dir", return_value=self._path(self._tmp.name)
-        ), patch("builtins.input", side_effect=["F"]):
+        ), patch("builtins.input", side_effect=["F", "N"]):
             with contextlib.redirect_stdout(output):
                 result = main_module.main(today=date(2026, 6, 15))
 
@@ -1157,13 +1165,16 @@ class TestMainFlowCharacterization(unittest.TestCase):
         )
 
         stdout, exit_code, prompts = self._run_cli_result(
-            ["F", ""], config_path=config_path
+            ["F", "N", ""], config_path=config_path
         )
 
         self.assertEqual(exit_code, 0)
-        self.assertEqual(len(prompts), 2)
+        self.assertEqual(len(prompts), 3)
         self.assertEqual(
-            prompts[1], main_module.MessageFormatter().exit_prompt()
+            prompts[1], main_module.MessageFormatter().export_ics_prompt()
+        )
+        self.assertEqual(
+            prompts[2], main_module.MessageFormatter().exit_prompt()
         )
         self.assertIn("alpha", stdout)
         self.assertTrue(os.path.isfile(self._report_path()))
@@ -1253,6 +1264,284 @@ class TestMainFlowCharacterization(unittest.TestCase):
         self.assertEqual(result, (1, False))
         log_text = self._read_log()
         self.assertIn("Input interrupted: KeyboardInterrupt", log_text)
+
+    def test_ics_export_with_repeating_and_passed_events(self):
+        config_path = self._write_json_config(
+            [
+                {
+                    "kind": "target",
+                    "target_date": "2026-06-10",
+                    "title": "passed one-time",
+                },
+                {
+                    "kind": "target",
+                    "target_date": "2026-01-31",
+                    "title": "monthly rent",
+                    "description": "Rent",
+                    "repeat": "monthly",
+                    "repeat_until": "2027-12-31",
+                },
+                {
+                    "kind": "target",
+                    "target_date": "2026-06-20",
+                    "title": "future one-time",
+                    "description": "Soon",
+                },
+            ]
+        )
+        ics_path = os.path.join(self._tmp.name, "exports", "calendar.ics")
+        output = io.StringIO()
+
+        with patch("builtins.input", side_effect=["F"]):
+            with contextlib.redirect_stdout(output):
+                result = main_module.main(
+                    today=date(2026, 6, 15),
+                    config_path=config_path,
+                    history_dir=self._history_dir(),
+                    ics_path=ics_path,
+                )
+
+        self.assertEqual(result, (0, True))
+        self.assertTrue(os.path.isfile(self._report_path()))
+        self.assertTrue(os.path.isfile(ics_path))
+        with open(ics_path, encoding="utf-8", newline="") as calendar_file:
+            content = calendar_file.read()
+        self.assertTrue(content.startswith("BEGIN:VCALENDAR\r\n"))
+        self.assertEqual(content.count("BEGIN:VEVENT"), 2)
+        self.assertNotIn("passed one-time", content)
+        self.assertIn("SUMMARY:monthly rent\r\n", content)
+        self.assertIn(
+            "RRULE:FREQ=MONTHLY;BYMONTHDAY=-1;UNTIL=20271231\r\n", content
+        )
+        self.assertIn("SUMMARY:future one-time\r\n", content)
+        self.assertIn("TRIGGER:-P5D\r\n", content)
+        self.assertIn("TRIGGER:PT0S\r\n", content)
+        self.assertIn("ICS calendar saved:", output.getvalue())
+        self.assertIn(ics_path, output.getvalue())
+        log_text = self._read_log()
+        self.assertIn(f"ICS calendar saved: {ics_path}", log_text)
+
+    def test_ics_export_in_manual_mode_with_custom_reminders(self):
+        ics_path = os.path.join(self._tmp.name, "manual.ics")
+        output = io.StringIO()
+        inputs = [
+            "M",
+            "T",
+            "2026-06-20",
+            "manual event",
+            "Manual desc",
+            "N",
+        ]
+
+        with patch("builtins.input", side_effect=inputs):
+            with contextlib.redirect_stdout(output):
+                result = main_module.main(
+                    today=date(2026, 6, 15),
+                    history_dir=self._history_dir(),
+                    ics_path=ics_path,
+                    remind_days="7,1,0",
+                )
+
+        self.assertEqual(result, (0, True))
+        self.assertTrue(os.path.isfile(ics_path))
+        with open(ics_path, encoding="utf-8", newline="") as calendar_file:
+            content = calendar_file.read()
+        self.assertIn("SUMMARY:manual event\r\n", content)
+        self.assertIn("DTSTART;VALUE=DATE:20260620\r\n", content)
+        self.assertIn("TRIGGER:-P7D\r\n", content)
+        self.assertIn("TRIGGER:-P1D\r\n", content)
+        self.assertIn("TRIGGER:PT0S\r\n", content)
+        self.assertNotIn("-P5D", content)
+
+    def test_invalid_remind_days_direct_call_is_reported(self):
+        output = io.StringIO()
+        ics_path = os.path.join(self._tmp.name, "calendar.ics")
+
+        with patch("builtins.input", side_effect=AssertionError("no prompt")):
+            with contextlib.redirect_stdout(output):
+                result = main_module.main(
+                    today=date(2026, 6, 15),
+                    history_dir=self._history_dir(),
+                    ics_path=ics_path,
+                    remind_days="bad",
+                )
+
+        self.assertEqual(result, (1, False))
+        self.assertIn("Invalid --remind-days:", output.getvalue())
+        self.assertNotIn("Traceback", output.getvalue())
+        self.assertFalse(os.path.exists(ics_path))
+        self.assertIn(
+            "Invalid remind days:", self._read_log()
+        )
+
+    def test_ics_write_error_is_reported_without_traceback(self):
+        config_path = self._write_json_config(
+            [
+                {
+                    "kind": "target",
+                    "target_date": "2026-06-20",
+                    "title": "future one-time",
+                }
+            ]
+        )
+        ics_dir = os.path.join(self._tmp.name, "ics_is_directory")
+        os.mkdir(ics_dir)
+        output = io.StringIO()
+
+        with patch("builtins.input", side_effect=["F"]):
+            with contextlib.redirect_stdout(output):
+                result = main_module.main(
+                    today=date(2026, 6, 15),
+                    config_path=config_path,
+                    history_dir=self._history_dir(),
+                    ics_path=ics_dir,
+                )
+
+        self.assertEqual(result, (1, False))
+        stdout = output.getvalue()
+        self.assertIn("future one-time", stdout)
+        self.assertIn("File error:", stdout)
+        self.assertNotIn("Traceback", stdout)
+        self.assertTrue(os.path.isfile(self._report_path()))
+        self.assertIn("File error:", self._read_log())
+
+    def test_interactive_ics_relative_path_resolves_in_default_ics_dir(self):
+        config_path = self._write_json_config(
+            [
+                {
+                    "kind": "target",
+                    "target_date": "2026-06-20",
+                    "title": "future one-time",
+                }
+            ]
+        )
+        app_dir = Path(self._tmp.name) / "app"
+        app_dir.mkdir()
+        output = io.StringIO()
+
+        with patch.object(
+            main_module.cli, "default_app_dir", return_value=app_dir
+        ), patch("builtins.input", side_effect=["F", "Y", "mycal.ics", "N"]):
+            with contextlib.redirect_stdout(output):
+                result = main_module.main(
+                    today=date(2026, 6, 15),
+                    config_path=config_path,
+                    history_dir=self._history_dir(),
+                )
+
+        self.assertEqual(result, (0, True))
+        ics_path = app_dir / "ics" / "mycal.ics"
+        self.assertTrue(ics_path.is_file())
+        self.assertFalse((app_dir / "mycal.ics").exists())
+        self.assertFalse((Path(self._tmp.name) / "mycal.ics").exists())
+        self.assertIn(f"ICS calendar saved: {ics_path}", output.getvalue())
+
+    def test_interactive_ics_existing_file_cancel_keeps_old_content(self):
+        config_path = self._write_json_config(
+            [
+                {
+                    "kind": "target",
+                    "target_date": "2026-06-20",
+                    "title": "future one-time",
+                }
+            ]
+        )
+        app_dir = Path(self._tmp.name) / "app"
+        ics_dir = app_dir / "ics"
+        ics_dir.mkdir(parents=True)
+        ics_path = ics_dir / "calendar.ics"
+        ics_path.write_text("old calendar", encoding="utf-8")
+
+        with patch.object(
+            main_module.cli, "default_app_dir", return_value=app_dir
+        ), patch("builtins.input", side_effect=["F", "Y", "", "Q", "N"]):
+            with contextlib.redirect_stdout(io.StringIO()):
+                result = main_module.main(
+                    today=date(2026, 6, 15),
+                    config_path=config_path,
+                    history_dir=self._history_dir(),
+                )
+
+        self.assertEqual(result, (0, True))
+        self.assertEqual(
+            ics_path.read_text(encoding="utf-8"), "old calendar"
+        )
+        self.assertIn(
+            f"ICS calendar export cancelled: {ics_path}", self._read_log()
+        )
+
+    def test_interactive_ics_existing_file_overwrite(self):
+        config_path = self._write_json_config(
+            [
+                {
+                    "kind": "target",
+                    "target_date": "2026-06-20",
+                    "title": "future one-time",
+                }
+            ]
+        )
+        app_dir = Path(self._tmp.name) / "app"
+        ics_dir = app_dir / "ics"
+        ics_dir.mkdir(parents=True)
+        ics_path = ics_dir / "calendar.ics"
+        ics_path.write_text("old calendar", encoding="utf-8")
+        output = io.StringIO()
+
+        with patch.object(
+            main_module.cli, "default_app_dir", return_value=app_dir
+        ), patch("builtins.input", side_effect=["F", "Y", "", "O", "N"]):
+            with contextlib.redirect_stdout(output):
+                result = main_module.main(
+                    today=date(2026, 6, 15),
+                    config_path=config_path,
+                    history_dir=self._history_dir(),
+                )
+
+        self.assertEqual(result, (0, True))
+        content = ics_path.read_bytes().decode("utf-8")
+        self.assertTrue(content.startswith("BEGIN:VCALENDAR\r\n"))
+        self.assertIn("SUMMARY:future one-time\r\n", content)
+        self.assertIn(
+            f"ICS calendar overwritten: {ics_path}", output.getvalue()
+        )
+        self.assertIn(
+            f"ICS calendar overwritten: {ics_path}", self._read_log()
+        )
+
+    def test_explicit_ics_existing_file_reports_overwritten(self):
+        config_path = self._write_json_config(
+            [
+                {
+                    "kind": "target",
+                    "target_date": "2026-06-20",
+                    "title": "future one-time",
+                }
+            ]
+        )
+        ics_path = Path(self._tmp.name) / "existing.ics"
+        ics_path.write_text("old calendar", encoding="utf-8")
+        output = io.StringIO()
+
+        with patch("builtins.input", return_value="F"), contextlib.redirect_stdout(
+            output
+        ):
+            result = main_module.main(
+                today=date(2026, 6, 15),
+                config_path=config_path,
+                history_dir=self._history_dir(),
+                ics_path=ics_path,
+            )
+
+        self.assertEqual(result, (0, True))
+        self.assertTrue(
+            ics_path.read_bytes().decode("utf-8").startswith(
+                "BEGIN:VCALENDAR\r\n"
+            )
+        )
+        self.assertIn(f"ICS calendar overwritten: {ics_path}", output.getvalue())
+        self.assertIn(
+            f"ICS calendar overwritten: {ics_path}", self._read_log()
+        )
 
 
 if __name__ == "__main__":

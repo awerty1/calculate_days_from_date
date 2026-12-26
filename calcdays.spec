@@ -24,6 +24,7 @@ a = Analysis(
         'calcdays.domain',
         'calcdays.config_loader',
         'calcdays.file_utils',
+        'calcdays.ics',
         'calcdays.input_utils',
         'calcdays.messages',
         'calcdays.logging_config',

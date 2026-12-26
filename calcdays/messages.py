@@ -198,6 +198,56 @@ class MessageFormatter:
         """Message about a failure to save manual events to a JSON config"""
         return f"{Fore.RED}Config save error: {error}{Fore.RESET}"
 
+    def ics_saved(self, path):
+        """Message shown after events were exported to a new .ics file"""
+        return f"{Fore.GREEN}ICS calendar saved: {path}{Fore.RESET}"
+
+    def ics_overwritten(self, path):
+        """Message shown after an existing .ics file was overwritten"""
+        return (
+            f"{Fore.GREEN}ICS calendar overwritten: {path}{Fore.RESET}"
+        )
+
+    def export_ics_prompt(self):
+        """Prompt to optionally export upcoming events to an .ics calendar"""
+        return (
+            f"Export upcoming events to .ics calendar? "
+            f"({Fore.GREEN}Y{Fore.RESET}/{Fore.RED}N{Fore.RESET}): "
+        )
+
+    def ics_path_prompt(self, default_path):
+        """Prompt for the .ics file path"""
+        return (
+            f"Enter .ics file path (default: {Fore.GREEN}{default_path}{Fore.RESET}, "
+            f"or '{Fore.RED}Q{Fore.RESET}' to skip): "
+        )
+
+    def invalid_ics_path(self, path):
+        """Message about an .ics path with an unsupported extension"""
+        return (
+            f"{Fore.RED}ICS path must use the .ics extension: "
+            f"{Fore.BLUE}{path}{Fore.RESET}"
+        )
+
+    def existing_ics_prompt(self, path):
+        """Prompt for the action when the target .ics file already exists"""
+        return (
+            f"ICS file already exists: {Fore.YELLOW}{path}{Fore.RESET}{self.newline}"
+            f"Overwrite ({Fore.GREEN}O{Fore.RESET}) or cancel "
+            f"('{Fore.RED}Q{Fore.RESET}')? "
+        )
+
+    def invalid_ics_action(self, choice):
+        """Message about an invalid existing-.ics action"""
+        return (
+            f"{Fore.RED}Invalid choice: {Fore.BLUE}{choice}{Fore.RESET}"
+            f"{Fore.RED}. Please enter O or Q.{Fore.RESET}"
+        )
+
+    def invalid_remind_days(self, error):
+        """Message about an invalid --remind-days value"""
+        return f"{Fore.RED}Invalid --remind-days: {error}{Fore.RESET}"
+
     def input_start_date_prompt(self):
         """Prompt for a list of start dates"""
         return (

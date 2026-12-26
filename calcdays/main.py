@@ -3,11 +3,13 @@ init(autoreset=True)
 
 import sys
 from datetime import date
+from pathlib import Path
 
 from . import cli
 from . import config_loader
 from . import domain
 from . import file_utils
+from . import ics
 from . import input_utils
 from . import logging_config
 from .messages import MessageFormatter
@@ -84,9 +86,44 @@ def render_and_save(events, today, msg, history_dir=None):
                 result, index=index, total=total, width=block_width
             )
         )
+    return results
 
 
-def main(today=None, config_path=None, history_dir=None):
+def maybe_export_ics(results, msg, ics_path=None, remind_days=ics.DEFAULT_REMIND_DAYS):
+    """Export results to .ics (optionally after prompting) and log the result."""
+    logger = logging_config.get_logger()
+    export_path = None if ics_path is None else Path(ics_path)
+    if export_path is None:
+        if input_utils.input_export_ics() == "N":
+            logger.info("ICS calendar export skipped")
+            return
+        export_path = input_utils.input_ics_path(cli.default_ics_path())
+        if export_path is None:
+            logger.info("ICS calendar export cancelled")
+            return
+        if export_path.exists():
+            action = input_utils.input_existing_ics_action(export_path)
+            if action == "Q":
+                logger.info("ICS calendar export cancelled: %s", export_path)
+                return
+
+    overwritten = export_path.exists()
+    ics.export_ics(results, export_path, remind_days=remind_days)
+    if overwritten:
+        logger.info("ICS calendar overwritten: %s", export_path)
+        print(msg.ics_overwritten(export_path))
+    else:
+        logger.info("ICS calendar saved: %s", export_path)
+        print(msg.ics_saved(export_path))
+
+
+def main(
+    today=None,
+    config_path=None,
+    history_dir=None,
+    ics_path=None,
+    remind_days=None,
+):
     """Run one CLI scenario.
 
     Returns a tuple ``(exit_code, wait_for_enter)``: ``(0, True)`` after a
@@ -104,6 +141,9 @@ def main(today=None, config_path=None, history_dir=None):
 
     logger.info("Application start: calculation date %s", today.isoformat())
     try:
+        remind_days = ics.normalize_remind_days(
+            ics.DEFAULT_REMIND_DAYS if remind_days is None else remind_days
+        )
         mode = select_mode(msg)
         logger.info("Mode selected: %s", mode)
         if mode == "Q":
@@ -124,9 +164,16 @@ def main(today=None, config_path=None, history_dir=None):
         save_failed = False
         if mode == "M" and events:
             save_failed = maybe_save_manual_config(events, msg)
-        render_and_save(events, today, msg, history_dir=history_dir)
+        results = render_and_save(events, today, msg, history_dir=history_dir)
+        maybe_export_ics(
+            results, msg, ics_path=ics_path, remind_days=remind_days
+        )
         logger.info("Completed: report generated")
         return (1 if save_failed else 0), True
+    except ics.RemindDaysError as error:
+        logger.error("Invalid remind days: %s", error)
+        print(msg.invalid_remind_days(error))
+        return 1, False
     except (KeyboardInterrupt, EOFError) as error:
         logger.warning("Input interrupted: %s", type(error).__name__)
         print(msg.input_interrupted())
@@ -151,10 +198,20 @@ def main(today=None, config_path=None, history_dir=None):
         logging_config.close_logging()
 
 
-def run_cli(today=None, config_path=None, history_dir=None):
+def run_cli(
+    today=None,
+    config_path=None,
+    history_dir=None,
+    ics_path=None,
+    remind_days=None,
+):
     """Run the CLI and pause for Enter only after a report is rendered."""
     exit_code, wait_for_enter = main(
-        today=today, config_path=config_path, history_dir=history_dir
+        today=today,
+        config_path=config_path,
+        history_dir=history_dir,
+        ics_path=ics_path,
+        remind_days=remind_days,
     )
     if wait_for_enter:
         try:

@@ -412,5 +412,101 @@ class TestManualConfigSavePrompts(unittest.TestCase):
                 )
 
 
+class TestIcsExportPrompts(unittest.TestCase):
+    def test_export_choice_accepts_y_n_and_empty_defaults_to_n(self):
+        with patch("builtins.input", side_effect=["y"]):
+            self.assertEqual(input_utils.input_export_ics(), "Y")
+        with patch("builtins.input", side_effect=[" N "]):
+            self.assertEqual(input_utils.input_export_ics(), "N")
+        with patch("builtins.input", side_effect=[""]):
+            self.assertEqual(input_utils.input_export_ics(), "N")
+
+    def test_export_choice_reprompts_invalid(self):
+        output = io.StringIO()
+        with patch("builtins.input", side_effect=["maybe", " Y "]):
+            with contextlib.redirect_stdout(output):
+                result = input_utils.input_export_ics()
+
+        self.assertEqual(result, "Y")
+        self.assertIn("Invalid input choice(maybe).", output.getvalue())
+
+    def test_ics_path_empty_uses_default_and_q_skips(self):
+        default_path = Path("app") / "ics" / "calendar.ics"
+        with patch("builtins.input", return_value=""):
+            self.assertEqual(
+                input_utils.input_ics_path(default_path),
+                default_path,
+            )
+        with patch("builtins.input", return_value=" q "):
+            self.assertIsNone(input_utils.input_ics_path(default_path))
+        with patch("builtins.input", return_value="custom.ics"):
+            self.assertEqual(
+                input_utils.input_ics_path(default_path),
+                default_path.parent / "custom.ics",
+            )
+
+    def test_ics_path_without_suffix_or_directory_gets_ics_filename(self):
+        default_path = Path("app") / "ics" / "calendar.ics"
+        default_dir = default_path.parent
+        with patch("builtins.input", return_value="calendar"):
+            self.assertEqual(
+                input_utils.input_ics_path(default_path),
+                default_dir / "calendar.ics",
+            )
+        with patch("builtins.input", return_value="reports/"):
+            self.assertEqual(
+                input_utils.input_ics_path(default_path),
+                default_dir / "reports" / "calendar.ics",
+            )
+        with patch("builtins.input", return_value="."):
+            self.assertEqual(
+                input_utils.input_ics_path(default_path),
+                default_dir / "calendar.ics",
+            )
+
+    def test_ics_path_accepts_absolute_path(self):
+        default_path = Path("app") / "ics" / "calendar.ics"
+        absolute = Path("absolute").resolve() / "other.ics"
+        with patch("builtins.input", return_value=str(absolute)):
+            self.assertEqual(
+                input_utils.input_ics_path(default_path),
+                absolute,
+            )
+
+    def test_ics_path_rejects_non_ics_suffix_and_reprompts(self):
+        default_path = Path("app") / "ics" / "calendar.ics"
+        default_dir = default_path.parent
+        output = io.StringIO()
+        with patch(
+            "builtins.input", side_effect=["foo.json", "foo.txt", "ok.ICS"]
+        ):
+            with contextlib.redirect_stdout(output):
+                result = input_utils.input_ics_path(default_path)
+
+        self.assertEqual(result, default_dir / "ok.ICS")
+        printed = output.getvalue()
+        self.assertEqual(
+            printed.count("ICS path must use the .ics extension:"), 2
+        )
+        self.assertIn(str(default_dir / "foo.json"), printed)
+        self.assertIn(str(default_dir / "foo.txt"), printed)
+
+    def test_existing_ics_action_reprompts_and_returns_choice(self):
+        output = io.StringIO()
+        with patch("builtins.input", side_effect=["x", "o"]):
+            with contextlib.redirect_stdout(output):
+                result = input_utils.input_existing_ics_action(
+                    "calendar.ics"
+                )
+
+        self.assertEqual(result, "O")
+        self.assertIn("Invalid choice:", output.getvalue())
+        self.assertIn("Please enter O or Q.", output.getvalue())
+        with patch("builtins.input", return_value=" q "):
+            self.assertEqual(
+                input_utils.input_existing_ics_action("calendar.ics"), "Q"
+            )
+
+
 if __name__ == "__main__":
     unittest.main()

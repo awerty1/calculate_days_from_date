@@ -34,7 +34,20 @@
 `<history-dir>/YYYY-MM-DD/...`).
 
 CLI-аргументы (`calcdays/cli.py`): `--config PATH` (`.json` или legacy `.py`), `--history-dir PATH`,
-`--help`.
+`--ics PATH` (экспорт ближайших событий в iCalendar-файл без интерактивного вопроса), `--remind-days DAYS`
+(дни напоминаний через запятую для `.ics`, по умолчанию `5,0`), `--help`.
+
+После отчёта программа спрашивает `Export upcoming events to .ics calendar? (Y/N)` (пусто = `N`); при `Y`
+просит путь (пусто = `<app_dir>/ics/calendar.ics`, относительные пути в т.ч. голое имя файла разрешаются
+внутри `<app_dir>/ics`, абсолютные — как введены; `Q` = отмена; путь без расширения получает `.ics`,
+иное расширение отклоняется с переспросом; если файл уже существует — вопрос `O`/`Q` на перезапись/отмену).
+При явном `--ics PATH` вопросы пропускаются, существующий файл перезаписывается сразу. Сохранение `.ics`
+(UTF-8, CRLF, RFC 5545): все события — all-day `VEVENT`; повторяющиеся получают `RRULE` (для якоря 31-го
+числа в monthly/quarterly добавляется `BYMONTHDAY=-1`, для 29 февраля в yearly — `BYMONTH=2;BYMONTHDAY=-1`,
+чтобы совпадать с clamping отчёта); на каждое событие — `VALARM` для каждого дня из `--remind-days`
+(`TRIGGER:-P5D`, `TRIGGER:PT0S`); UID детерминированный; события с `days_until < 0` (прошедшие одиночные и
+завершившиеся серии) пропускаются; родительские папки создаются, запись атомарная; в консоль печатается
+`ICS calendar saved: <path>` (или `ICS calendar overwritten: <path>` при замене существующего), в лог — путь либо `skipped`/`cancelled`.
 
 Каждый запуск пишет UTF-8 лог в `<app_dir>/logs/calc_days_YYYY-MM-DD.log` (дата — дата расчёта/отчёта);
 уровень по умолчанию `INFO`, переопределяется переменной окружения `CALCDAYS_LOG_LEVEL`.
@@ -65,12 +78,13 @@ CLI-аргументы (`calcdays/cli.py`): `--config PATH` (`.json` или lega
 | `pyproject.toml` | Упаковка setuptools: пакет `calcdays`, динамическая версия из `calcdays.__version__`, зависимость `colorama==0.4.6`, `requires-python >= 3.11`, console script `calcdays = calcdays.cli:run`, метаданные MIT/README/URLs. |
 | `calcdays/__init__.py` | Версия пакета `__version__` (сейчас `0.1.0`). |
 | `calcdays/__main__.py` | Точка входа `python -m calcdays` → `cli.run()`. |
-| `calcdays/main.py` | Тонкий CLI: `select_mode`, `collect_events`, `maybe_save_manual_config`, `render_and_save`, `main(today=None, config_path=None, history_dir=None)` → `(exit_code, wait_for_enter)`, `run_cli(...)`. Без расчётов, цветов и длинных шаблонов. |
-| `calcdays/cli.py` | `argparse` (`--config`, `--history-dir`), `default_app_dir`/`default_history_dir` (`sys.frozen` → папка exe; иначе корень проекта при запуске из checkout или текущая папка для установленного пакета; история по умолчанию — `<app_dir>/Dates_from_history`), `find_default_config` (JSON → legacy `.py` → `ConfigError`), `parse_args`, `run` (лениво импортирует `.main`, чтобы избежать цикла). |
+| `calcdays/main.py` | Тонкий CLI: `select_mode`, `collect_events`, `maybe_save_manual_config`, `render_and_save` (возвращает `results`), `maybe_export_ics` (интерактивный экспорт после отчёта или явный `ics_path`), `main(today=None, config_path=None, history_dir=None, ics_path=None, remind_days=None)` → `(exit_code, wait_for_enter)`, `run_cli(...)`; печатает `ics_saved`/`ics_overwritten`. Без расчётов, цветов и длинных шаблонов. |
+| `calcdays/cli.py` | `argparse` (`--config`, `--history-dir`, `--ics`, `--remind-days`; `--remind-days` валидируется через `ics.parse_remind_days`), `default_app_dir`/`default_history_dir`/`default_ics_path` (`sys.frozen` → папка exe; иначе корень проекта при запуске из checkout или текущая папка для установленного пакета; история по умолчанию — `<app_dir>/Dates_from_history`, `.ics` — `<app_dir>/ics/calendar.ics`), `find_default_config` (JSON → legacy `.py` → `ConfigError`), `parse_args`, `run` (лениво импортирует `.main`, чтобы избежать цикла). |
 | `calcdays/domain.py` | Чистое ядро: `Event` (`EventKind.INTERVAL`/`TARGET`, `RepeatPeriod`, фабрики `Event.interval`/`Event.target`), `EventResult` (включая `occurrence_index`/`occurrence_start_date`), `RemainingStatus`, исключения, `parse_date`, `add_days`, `add_months`, `days_since`, `days_until`, `classify_remaining`, `calculate_event(s)`; расчёт повторений от исходного якоря (ближайшая актуальная итерация или последняя при прошедшем `repeat_until`). Без I/O и цветов. |
 | `calcdays/config_loader.py` | `load_events_from_module(module)`, `load_events_from_json(path)`, `load_events_from_py(path)`, `load_events_from_file(path)` (выбор `.json`/legacy `.py` по расширению), `events_to_json_data(events)`, `save_events_to_json(path, events, append=False)` (атомарная запись UTF-8, при `append` валидирует существующий JSON) и `ConfigError`: JSON-схема `events` (`kind` interval/target + необязательные `repeat`/`repeat_interval`/`repeat_until`), legacy-списки и `target_events`, проверка атрибутов/ключей/типов/длин/повторений, сборка `domain.Event`. Без печати, `colorama` и жёсткого импорта `date_calculation.py`. |
-| `calcdays/input_utils.py` | Ручной ввод (циклы без рекурсии): `input_start_date`, `input_target_dates`, `input_num_days`, `input_titles`, `input_descriptions`, `input_manual` (выбор `I`/`T`/`Q`) → `list[domain.Event] | None`; промпты сохранения `input_save_manual_config` (`Y`/`N`, пусто = `N`), `input_config_path` (пусто = путь по умолчанию, `Q` = отмена; без расширения добавляется `.json`, иное расширение отклоняется с переспросом), `input_existing_config_action` (`A`/`O`/`Q`). Без `colorama`. |
-| `calcdays/messages.py` | Класс `MessageFormatter`: все тексты/форматирование (цвета, разделители, `#`-заголовки), блоки события `console_event_block`, `file_event_block`, `file_report`. |
+| `calcdays/ics.py` | Экспорт iCalendar только на stdlib: `DEFAULT_REMIND_DAYS=(5,0)`, `RemindDaysError`, `parse_remind_days`/`normalize_remind_days`, `escape_text`, `fold_line` (75 октетов UTF-8), `build_calendar(results, remind_days, dtstamp)`, `write_calendar(path, content)` (атомарно, точные CRLF-байты), `export_ics(...)` → `Path`; `RRULE`, `VALARM`, стабильные `UID`, пропуск `days_until < 0`, создание родительских папок. Без печати, `colorama` и `messages`. |
+| `calcdays/input_utils.py` | Ручной ввод (циклы без рекурсии): `input_start_date`, `input_target_dates`, `input_num_days`, `input_titles`, `input_descriptions`, `input_manual` (выбор `I`/`T`/`Q`) → `list[domain.Event] | None`; промпты сохранения `input_save_manual_config` (`Y`/`N`, пусто = `N`), `input_config_path` (пусто = путь по умолчанию, `Q` = отмена; без расширения добавляется `.json`, иное расширение отклоняется с переспросом), `input_existing_config_action` (`A`/`O`/`Q`); интерактивный экспорт `input_export_ics` (`Y`/`N`, пусто = `N`) и `input_ics_path` (пусто = путь по умолчанию, `Q` = отмена; без расширения добавляется `.ics`, каталог/путь со слэшем → `calendar.ics` внутри, иное расширение отклоняется с переспросом). Без `colorama`. |
+| `calcdays/messages.py` | Класс `MessageFormatter`: все тексты/форматирование (цвета, разделители, `#`-заголовки), блоки события `console_event_block`, `file_event_block`, `file_report`, `repeat_line`, `ics_saved(path)`, `ics_overwritten(path)`, `export_ics_prompt()`, `ics_path_prompt(default_path)`, `invalid_ics_path(path)`, `existing_ics_prompt(path)`, `invalid_ics_action(choice)` и `invalid_remind_days(error)`. |
 | `calcdays/file_utils.py` | `create_output_filename(today, base_dir='Dates_from_history')` — создаёт каталог и возвращает свободный путь `output_<date>[_N].txt`; `write_report(filename, content)` — атомарная запись UTF-8 через временный файл. |
 | `calcdays/logging_config.py` | Настройка `logging`: `default_log_dir`, `log_path`, `resolve_log_level`, `configure_logging(report_date, log_dir=None, level=None)`, `get_logger`, `close_logging`; файл `<app_dir>/logs/calc_days_<date>.log` в UTF-8, формат `дата время УРОВЕНЬ сообщение`, уровень из `CALCDAYS_LOG_LEVEL` (по умолчанию `INFO`). Без печати и `colorama`. |
 | `date_calculation.py` | Рабочие (личные) legacy-данные пользователя; в `.gitignore`, не вшивается в exe. |
@@ -107,16 +121,17 @@ CLI-аргументы (`calcdays/cli.py`): `--config PATH` (`.json` или lega
 - `calcdays/config_loader.py` — чтение/валидация JSON и legacy `.py`, возвращает `list[domain.Event]`, а также
   сериализация/атомарная запись JSON (`events_to_json_data`, `save_events_to_json`);
   зависит от `domain`; не печатает и не импортирует `colorama`/`date_calculation.py`.
-- `calcdays/input_utils.py` — интерактивный ввод и промпты сохранения ручного конфига; использует
+- `calcdays/input_utils.py` — интерактивный ввод, промпты сохранения ручного конфига и экспорта `.ics`; использует
   `domain.parse_date` и `MessageFormatter`; не импортирует `colorama` и не использует рекурсию для
   повторов.
 - `calcdays/file_utils.py` — только файловые операции отчётов (stdlib); не печатает и не импортирует `colorama`.
+- `calcdays/ics.py` — сериализация и атомарная запись `.ics` (stdlib), зависит от `domain` и `__version__`; не печатает, не импортирует `colorama`/`messages`; валидирует `--remind-days` (`RemindDaysError`).
 - `calcdays/logging_config.py` — настройка стандартного `logging` для файлового лога; использует `cli.default_app_dir`
   для пути по умолчанию; не печатает и не импортирует `colorama`.
-- `calcdays/cli.py` — разбор аргументов и пути по умолчанию; зависит от `config_loader`; `main` импортируется
+- `calcdays/cli.py` — разбор аргументов и пути по умолчанию; зависит от `config_loader` и `ics`; `main` импортируется
   лениво внутри `run()`.
 - `calcdays/main.py` — оркестрация: меню, сбор событий, расчёт через `domain`, рендер/запись отчёта,
-  преобразование ошибок в сообщения. Не содержит расчётов дней, цветовых констант и длинных f-строк.
+  опциональный экспорт `.ics` и преобразование ошибок в сообщения. Не содержит расчётов дней, цветовых констант и длинных f-строк.
 - корневой `main.py` и `calcdays/__main__.py` — только точки входа, логики не содержат.
 
 ## Команды
@@ -134,6 +149,7 @@ CLI-аргументы (`calcdays/cli.py`): `--config PATH` (`.json` или lega
 # Запуск
 .venv\Scripts\python.exe -m calcdays
 .venv\Scripts\python.exe -m calcdays --config date_calculation_example.json --history-dir reports
+.venv\Scripts\python.exe -m calcdays --config date_calculation_example.json --ics calendar.ics --remind-days 5,0
 .venv\Scripts\python.exe main.py --config date_calculation_example.py --history-dir reports
 
 # Тесты
@@ -163,13 +179,15 @@ python -m PyInstaller calcdays.spec
 
 ## Поток данных
 
-1. `main(today=None)` создаёт `MessageFormatter`, один раз определяет дату (`today = date.today()`,
+1. `main(today=None, config_path=None, history_dir=None, ics_path=None, remind_days=None)` создаёт `MessageFormatter`, один раз определяет дату (`today = date.today()`,
    если не передана) и настраивает файловый лог `logging_config.configure_logging(today)`;
+   заранее нормализует `remind_days` (`ics.DEFAULT_REMIND_DAYS` при `None`);
    `select_mode(msg)` один раз печатает `manual_input_warning()` и спрашивает режим
    (`M`/`F`/`Q`) в цикле до валидного ввода (`.strip().upper()`), при ошибке печатает `invalid_input`
    с исходным регистром введённого текста. Выход по `Q` печатает `exiting()` и возвращает `(0, False)`.
    В лог пишутся старт и дата расчёта, выбранный режим, путь конфига, число событий, путь отчёта,
-   обработанные ошибки и выходы; `logging_config.close_logging()` вызывается в `finally`.
+   путь `.ics` (если был экспорт), обработанные ошибки и выходы; `logging_config.close_logging()`
+   вызывается в `finally`.
 2. Режим `M`: `manual_mode_notice`, затем `collect_events("M")` → `input_manual()` печатает
    `manual_quit_hint()`, спрашивает тип события (`I`/`T`/`Q`) и возвращает `list[domain.Event]`
    либо `None` при `Q`. Для `I` — четыре списка равной длины (иначе повтор с начала); для `T` —
@@ -195,11 +213,20 @@ python -m PyInstaller calcdays.spec
    `file_utils.create_output_filename(today, base_dir=...)` →
    `file_utils.write_report(name, content)` → запись в лог пути отчёта → печать
    `msg.console_event_block(result, index=index, total=len(results), width=block_width)` для каждого
-   результата.
+   результата → возврат `results`. После отчёта `maybe_export_ics(results, msg, ics_path=..., remind_days=...)`:
+   если `ics_path` задан (`--ics PATH`) — сразу экспортирует; иначе спрашивает `input_export_ics()` (пусто = `N`),
+   при `N` логирует `ICS calendar export skipped`, при `Y` — `input_ics_path(cli.default_ics_path())`
+   (`None` при `Q` → лог `ICS calendar export cancelled`); если выбранный файл уже существует,
+   `input_existing_ics_action(export_path)` (`Q` → лог `ICS calendar export cancelled: <path>`, иначе
+   `O` — перезапись). Экспорт `ics.export_ics(...)` (пишутся только
+   `results` с `days_until >= 0`), в лог пишется `ICS calendar saved: <path>` или
+   `ICS calendar overwritten: <path>` при замене существующего файла, в консоль — `msg.ics_saved(path)`
+   или `msg.ics_overwritten(path)`.
    `main()` возвращает `(exit_code, wait_for_enter)`: успешный отчёт — `(0, True)`, успешный отчёт
    с ошибкой сохранения ручного конфига — `(1, True)`,
    выход по `Q` — `(0, False)`, ошибки `ConfigError`/`InvalidDateError`/`DateOverflowError`/`OSError`
-   и `KeyboardInterrupt`/`EOFError` — сообщение через `MessageFormatter`, `(1, False)` и без traceback.
+   и `KeyboardInterrupt`/`EOFError` — сообщение через `MessageFormatter`, `(1, False)` и без traceback;
+   неверные `remind_days` при прямом вызове `main()` дают `invalid_remind_days` и `(1, False)`.
    `run_cli()` ждёт Enter только при `wait_for_enter`; корневой `main.py` и `calcdays/__main__.py`
    вызывают `raise SystemExit(run())`, а `calcdays/cli.py` — `sys.exit(run())`.
 5. Для каждого `EventResult`: `target_date` (для `TARGET` — сама целевая дата),
@@ -226,8 +253,11 @@ python -m PyInstaller calcdays.spec
   валидирует инварианты `INTERVAL`/`TARGET` в `__post_init__`, поэтому некорректный объект не создать молча.
 - `calcdays/input_utils.py` не импортирует `colorama`: все промпты и ошибки ввода берёт из `MessageFormatter`,
   использует `domain.parse_date` для дат и переспрашивает в цикле (без рекурсии).
-- `calcdays/config_loader.py` и `calcdays/file_utils.py` не печатают и не импортируют `colorama`; `calcdays/main.py` не содержит
-  расчётов дней, цветовых констант и длинных f-строк — только оркестрацию.
+- `calcdays/config_loader.py`, `calcdays/file_utils.py` и `calcdays/ics.py` не печатают и не импортируют `colorama`;
+  `calcdays/main.py` не содержит расчётов дней, цветовых констант и длинных f-строк — только оркестрацию.
+- `calcdays/ics.py` использует только stdlib; в тестах `tests/test_ics.py` передавайте явный `dtstamp` для
+  детерминированного `DTSTAMP`, а `.ics` с CRLF читайте как bytes или с `newline=""` (на Windows
+  обычный `read_text()` превращает `\r\n` в `\n`).
 - `calcdays/logging_config.py` не печатает и не использует `colorama`; `calcdays/main.py` и `collect_events`/`render_and_save`
   берут логгер через `logging_config.get_logger()`, консольный вывод не меняется.
 - При добавлении нового модуля, который импортируется в рантайме, добавьте его в `hiddenimports` в `calcdays.spec`.
@@ -276,4 +306,23 @@ python -m PyInstaller calcdays.spec
   например `ggfdgfd` → `Invalid input choice(ggfdgfd).`; валидация при этом регистронезависимая.
 - Пауза `Press "Enter" for exit...` показывается только после успешно сформированного отчёта;
   выход по `Q`, ошибки и прерывание ввода завершаются без неё.
+- `.ics` создаётся после отчёта по интерактивному запросу `Y` (пусто = `N`) или сразу при явном
+  `--ics PATH` (путь к файлу, не папка). Путь по умолчанию — `<app_dir>/ics/calendar.ics`; при вводе
+  пути без расширения добавляется `.ics`, относительные пути (включая голое имя) разрешаются внутри
+  `<app_dir>/ics`, существующий каталог или путь со слэшем → `calendar.ics` внутри него, `Q` отменяет
+  экспорт; если интерактивно выбранный файл уже существует, спрашивается `O` (перезаписать) или `Q`
+  (отменить), явный `--ics` перезаписывает без вопроса; родительские каталоги создаются автоматически,
+  запись атомарная через временный файл в том же каталоге. `--remind-days`
+  по умолчанию `5,0`; CLI отклоняет неверные значения через argparse (код 2), прямой вызов `main()`
+  с неверным `remind_days` даёт `invalid_remind_days` и `(1, False)`. Ошибка записи `.ics` (`OSError`)
+  обрабатывается общим `File error` без traceback; уже сформированный текстовый отчёт остаётся на диске.
+- В `.ics` попадают только `EventResult` с `days_until >= 0` (актуальные/будущие); прошедшие
+  одноразовые события и завершившиеся повторяющиеся серии пропускаются, нумерация `[N/M]` в отчёте
+  при этом не меняется. Для повторяющихся событий `DTSTART` — исходный якорь (`first_target_date`),
+  `RRULE` — `FREQ`/`INTERVAL`/`UNTIL=YYYYMMDD`, для monthly/quarterly с якорем 31-го добавляется
+  `BYMONTHDAY=-1`, для yearly 29 февраля — `BYMONTH=2;BYMONTHDAY=-1`; для остальных дат (например,
+  29/30 в коротких месяцах) календарь может пропускать несуществующие даты по правилам RFC 5545.
+  `DTEND` = следующий день (для `9999-12-31` опускается), строки складываются по 75 октетов UTF-8
+  без разрыва символов, UID — `sha256` от `kind|anchor|title` с суффиксами `-2` для дублей в рамках файла.
+- `calcdays.spec` должен включать `calcdays.ics` в `hiddenimports` (уже добавлено).
 - В рабочем дереве могут быть незакоммиченные правки пользователя — не откатывайте и не перезаписывайте их без явной просьбы.

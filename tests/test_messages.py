@@ -1099,5 +1099,66 @@ class TestMessageFormatterRepeatLine(unittest.TestCase):
         self.assertNotIn("Repeats:", self.msg.file_event_block(result))
 
 
+class TestMessageFormatterIcsMessages(unittest.TestCase):
+    def setUp(self):
+        self.msg = MessageFormatter()
+
+    def test_ics_saved_message(self):
+        self.assertEqual(
+            self.msg.ics_saved("reports/calendar.ics"),
+            f"{Fore.GREEN}ICS calendar saved: reports/calendar.ics{Fore.RESET}",
+        )
+
+    def test_ics_overwritten_message(self):
+        self.assertEqual(
+            self.msg.ics_overwritten("reports/calendar.ics"),
+            f"{Fore.GREEN}ICS calendar overwritten: reports/calendar.ics"
+            f"{Fore.RESET}",
+        )
+
+    def test_export_ics_prompt(self):
+        self.assertEqual(
+            self.msg.export_ics_prompt(),
+            f"Export upcoming events to .ics calendar? "
+            f"({Fore.GREEN}Y{Fore.RESET}/{Fore.RED}N{Fore.RESET}): ",
+        )
+
+    def test_ics_path_prompt(self):
+        self.assertEqual(
+            self.msg.ics_path_prompt("app/ics/calendar.ics"),
+            f"Enter .ics file path (default: "
+            f"{Fore.GREEN}app/ics/calendar.ics{Fore.RESET}, "
+            f"or '{Fore.RED}Q{Fore.RESET}' to skip): ",
+        )
+
+    def test_invalid_ics_path(self):
+        self.assertEqual(
+            self.msg.invalid_ics_path("bad.txt"),
+            f"{Fore.RED}ICS path must use the .ics extension: "
+            f"{Fore.BLUE}bad.txt{Fore.RESET}",
+        )
+
+    def test_existing_ics_prompt(self):
+        self.assertEqual(
+            self.msg.existing_ics_prompt("app/ics/calendar.ics"),
+            f"ICS file already exists: {Fore.YELLOW}app/ics/calendar.ics{Fore.RESET}\n"
+            f"Overwrite ({Fore.GREEN}O{Fore.RESET}) or cancel "
+            f"('{Fore.RED}Q{Fore.RESET}')? ",
+        )
+
+    def test_invalid_ics_action(self):
+        self.assertEqual(
+            self.msg.invalid_ics_action("X"),
+            f"{Fore.RED}Invalid choice: {Fore.BLUE}X{Fore.RESET}"
+            f"{Fore.RED}. Please enter O or Q.{Fore.RESET}",
+        )
+
+    def test_invalid_remind_days_message(self):
+        self.assertEqual(
+            self.msg.invalid_remind_days("bad value"),
+            f"{Fore.RED}Invalid --remind-days: bad value{Fore.RESET}",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

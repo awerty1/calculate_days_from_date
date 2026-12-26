@@ -18,6 +18,8 @@ class TestCliParser(unittest.TestCase):
 
         self.assertIsNone(args.config)
         self.assertIsNone(args.history_dir)
+        self.assertIsNone(args.ics)
+        self.assertEqual(args.remind_days, (5, 0))
 
     def test_parses_config_and_history_dir_as_paths(self):
         args = cli.parse_args(
@@ -26,6 +28,29 @@ class TestCliParser(unittest.TestCase):
 
         self.assertEqual(args.config, Path("events.json"))
         self.assertEqual(args.history_dir, Path("reports"))
+
+    def test_parses_ics_and_remind_days(self):
+        args = cli.parse_args(
+            ["--ics", "calendar.ics", "--remind-days", " 7, 3,1,0 "]
+        )
+
+        self.assertEqual(args.ics, Path("calendar.ics"))
+        self.assertEqual(args.remind_days, (7, 3, 1, 0))
+
+    def test_invalid_remind_days_exits_with_usage_error(self):
+        for value in ("abc", "-1", "", "5,,0", "1.5"):
+            with self.subTest(value=value):
+                stderr = io.StringIO()
+                with contextlib.redirect_stderr(stderr):
+                    with self.assertRaises(SystemExit) as context:
+                        cli.parse_args(["--remind-days", value])
+
+                self.assertEqual(context.exception.code, 2)
+                text = stderr.getvalue()
+                self.assertIn("--remind-days", text)
+                self.assertIn(
+                    "expected comma-separated non-negative integers", text
+                )
 
     def test_unknown_argument_exits_with_usage_error(self):
         stderr = io.StringIO()
@@ -53,6 +78,8 @@ class TestCliParser(unittest.TestCase):
         text = stdout.getvalue()
         self.assertIn("--config", text)
         self.assertIn("--history-dir", text)
+        self.assertIn("--ics", text)
+        self.assertIn("--remind-days", text)
 
 
 class TestCliPaths(unittest.TestCase):
@@ -98,6 +125,16 @@ class TestCliPaths(unittest.TestCase):
             self.assertEqual(
                 cli.default_history_dir(),
                 self.tmp_path / "Dates_from_history",
+            )
+        default_app_dir.assert_called_once_with()
+
+    def test_default_ics_path_uses_default_app_dir(self):
+        with patch.object(
+            cli, "default_app_dir", return_value=self.tmp_path
+        ) as default_app_dir:
+            self.assertEqual(
+                cli.default_ics_path(),
+                self.tmp_path / "ics" / "calendar.ics",
             )
         default_app_dir.assert_called_once_with()
 
@@ -158,6 +195,10 @@ class TestCliRun(unittest.TestCase):
                     "events.json",
                     "--history-dir",
                     "reports",
+                    "--ics",
+                    "calendar.ics",
+                    "--remind-days",
+                    "7,0",
                 ],
                 today=today,
             )
@@ -167,6 +208,8 @@ class TestCliRun(unittest.TestCase):
             today=today,
             config_path=Path("events.json"),
             history_dir=Path("reports"),
+            ics_path=Path("calendar.ics"),
+            remind_days=(7, 0),
         )
 
     def test_run_end_to_end_with_json_config_and_history_dir(self):
@@ -195,7 +238,7 @@ class TestCliRun(unittest.TestCase):
         history_dir = self.tmp_path / "reports"
         output = io.StringIO()
 
-        with patch("builtins.input", side_effect=["F", ""]):
+        with patch("builtins.input", side_effect=["F", "N", ""]):
             with contextlib.redirect_stdout(output):
                 exit_code = cli.run(
                     [
@@ -246,7 +289,7 @@ class TestCliRun(unittest.TestCase):
 
         with patch.object(
             cli, "default_app_dir", return_value=app_dir
-        ), patch("builtins.input", side_effect=["F", ""]):
+        ), patch("builtins.input", side_effect=["F", "N", ""]):
             with contextlib.redirect_stdout(output):
                 exit_code = cli.run([], today=date(2026, 6, 15))
 
@@ -302,7 +345,7 @@ class TestCliRun(unittest.TestCase):
         history_dir = self.tmp_path / "history"
         output = io.StringIO()
 
-        with patch("builtins.input", side_effect=["F", ""]):
+        with patch("builtins.input", side_effect=["F", "N", ""]):
             with contextlib.redirect_stdout(output):
                 exit_code = cli.run(
                     [
@@ -318,6 +361,120 @@ class TestCliRun(unittest.TestCase):
         self.assertTrue(
             (history_dir / "2026-06-15" / "output_2026-06-15.txt").is_file()
         )
+
+    def test_run_end_to_end_with_ics_export(self):
+        config_path = self.tmp_path / "events.json"
+        config_path.write_text(
+            json.dumps(
+                {
+                    "events": [
+                        {
+                            "kind": "target",
+                            "target_date": "2026-06-10",
+                            "title": "passed event",
+                        },
+                        {
+                            "kind": "target",
+                            "target_date": "2026-01-31",
+                            "title": "monthly rent",
+                            "description": "Monthly rent, flat.",
+                            "repeat": "monthly",
+                            "repeat_until": "2027-12-31",
+                        },
+                        {
+                            "kind": "target",
+                            "target_date": "2026-06-20",
+                            "title": "future event",
+                        },
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+        history_dir = self.tmp_path / "reports"
+        ics_path = self.tmp_path / "exports" / "calendar.ics"
+        output = io.StringIO()
+
+        with patch("builtins.input", side_effect=["F", ""]):
+            with contextlib.redirect_stdout(output):
+                exit_code = cli.run(
+                    [
+                        "--config",
+                        str(config_path),
+                        "--history-dir",
+                        str(history_dir),
+                        "--ics",
+                        str(ics_path),
+                        "--remind-days",
+                        "7,0",
+                    ],
+                    today=date(2026, 6, 15),
+                )
+
+        self.assertEqual(exit_code, 0)
+        self.assertTrue(
+            (history_dir / "2026-06-15" / "output_2026-06-15.txt").is_file()
+        )
+        self.assertTrue(ics_path.is_file())
+        content = ics_path.read_bytes().decode("utf-8")
+        self.assertTrue(content.startswith("BEGIN:VCALENDAR\r\n"))
+        self.assertEqual(content.count("BEGIN:VEVENT"), 2)
+        self.assertNotIn("passed event", content)
+        self.assertIn("SUMMARY:monthly rent\r\n", content)
+        self.assertIn(
+            "RRULE:FREQ=MONTHLY;BYMONTHDAY=-1;UNTIL=20271231\r\n", content
+        )
+        self.assertIn("SUMMARY:future event\r\n", content)
+        self.assertIn("TRIGGER:-P7D\r\n", content)
+        self.assertIn("TRIGGER:PT0S\r\n", content)
+        self.assertNotIn("-P5D", content)
+        self.assertIn("ICS calendar saved:", output.getvalue())
+        self.assertIn(str(ics_path), output.getvalue())
+
+    def test_run_interactive_ics_export_uses_default_app_path(self):
+        config_path = self.tmp_path / "events.json"
+        config_path.write_text(
+            json.dumps(
+                {
+                    "events": [
+                        {
+                            "kind": "target",
+                            "target_date": "2026-06-20",
+                            "title": "future event",
+                        }
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+        app_dir = self.tmp_path / "app"
+        app_dir.mkdir()
+        history_dir = self.tmp_path / "reports"
+        output = io.StringIO()
+
+        with patch.object(
+            cli, "default_app_dir", return_value=app_dir
+        ), patch(
+            "builtins.input", side_effect=["F", "Y", "", ""]
+        ):
+            with contextlib.redirect_stdout(output):
+                exit_code = cli.run(
+                    [
+                        "--config",
+                        str(config_path),
+                        "--history-dir",
+                        str(history_dir),
+                    ],
+                    today=date(2026, 6, 15),
+                )
+
+        self.assertEqual(exit_code, 0)
+        ics_path = app_dir / "ics" / "calendar.ics"
+        self.assertTrue(ics_path.is_file())
+        content = ics_path.read_bytes().decode("utf-8")
+        self.assertIn("SUMMARY:future event\r\n", content)
+        self.assertIn("ICS calendar saved:", output.getvalue())
+        self.assertIn(str(ics_path), output.getvalue())
 
 
 if __name__ == "__main__":

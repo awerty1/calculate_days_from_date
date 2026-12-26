@@ -15,7 +15,9 @@ Events can be defined in two ways:
 Events can be entered manually (`M`, with a choice of `I` for interval or `T` for target) or loaded
 from a JSON config file / legacy Python config file (`F`). The formatted report is printed to the
 console and written to a text file. After manual input you can optionally save the entered events to
-a JSON config; source files are never modified without asking.
+a JSON config; source files are never modified without asking. After the report the program asks
+whether to export upcoming events to an iCalendar (`.ics`) file for calendar apps (default path:
+`<app_dir>/ics/calendar.ics`); passing `--ics PATH` exports immediately without the prompt.
 
 If the report contains more than one event, each event header includes its number in the format
 `[N/M] title` (for example `[1/2] phone`; the number is yellow in the console only). A single event
@@ -51,6 +53,7 @@ Then run `calcdays` from anywhere:
 calcdays
 calcdays --config date_calculation_example.json
 calcdays --config date_calculation_example.json --history-dir reports
+calcdays --config date_calculation_example.json --ics calendar.ics
 ```
 
 ### Run from source
@@ -222,17 +225,102 @@ After successful manual input the program asks `Save these events to the JSON co
 - if saving fails, a `Config save error` message is shown and logged, the report is still generated,
   and the exit code is 1.
 
+## Calendar export (.ics)
+
+After the report the program asks `Export upcoming events to .ics calendar? (Y/N):` (empty input
+means `N`). If you answer `Y`, it asks for the `.ics` file path; empty input uses
+`<app_dir>/ics/calendar.ics` (the `ics` folder is created automatically), `Q` skips the export, a
+path without an extension gets `.ics` appended, and paths with another extension are rejected and
+re-prompted. Relative paths (including a bare file name such as `my.ics`) are resolved inside
+`<app_dir>/ics`, not the current working directory; absolute paths are used as entered. If the target
+file already exists, the program asks `Overwrite (O) or cancel ('Q')?` before replacing it.
+`<app_dir>` is the folder next to the executable or the project root. Parent folders are created
+automatically.
+
+Pass `--ics PATH` to export immediately without the interactive prompt (useful for scripts and
+schedulers). `PATH` is a file path, not a directory; without `--ics`, the calendar is created only if
+you confirm the prompt.
+
+```bash
+calcdays --config date_calculation_example.json
+# answer Y, press Enter for <app_dir>/ics/calendar.ics
+
+calcdays --config date_calculation_example.json --ics calendar.ics
+calcdays --config calendar.json --ics reports/calendar.ics --remind-days 7,3,1,0
+```
+
+- All events are all-day (`VALUE=DATE`): `DTSTART` is the payment/target date and `DTEND` is the next
+  day.
+- `SUMMARY` is the event title and `DESCRIPTION` is the event description, with RFC 5545 escaping.
+  The file is UTF-8 with CRLF line endings; long lines are folded at 75 octets without splitting
+  multi-byte characters.
+- Repeating events get an `RRULE`: `daily` → `FREQ=DAILY`, `weekly` → `FREQ=WEEKLY`,
+  `monthly` → `FREQ=MONTHLY`, `quarterly` → `FREQ=MONTHLY` with `INTERVAL = repeat_interval × 3`,
+  `yearly` → `FREQ=YEARLY`. `INTERVAL` is included when it differs from 1, and `UNTIL=YYYYMMDD` is
+  added when `repeat_until` is set. For a repeating event `DTSTART` is the original anchor date.
+- For monthly/quarterly anchors on day 31, `BYMONTHDAY=-1` is added (last day of each month); for a
+  yearly anchor on February 29, `BYMONTH=2;BYMONTHDAY=-1` is added. This matches the month-end and
+  leap-day clamping in the text report (`31.01 → 28.02 → 31.03`, `29.02.2024 → 28.02.2025 →
+  29.02.2028`). Other month-end anchors follow calendar expansion rules; for example, a monthly
+  event on the 30th is skipped in February by most calendar apps.
+- Every event gets a `VALARM` for each value of `--remind-days` (default `5,0`). Days are
+  non-negative integers separated by commas; `0` means on the event day, so the default produces
+  `TRIGGER:-P5D` and `TRIGGER:PT0S`.
+- Only current/future events are exported (selected occurrence today or later); passed one-time
+  events and expired repeating series are skipped.
+- `UID` values are deterministic (derived from event kind, anchor date and title) and do not change
+  when only the description changes, so re-importing an updated file updates events instead of
+  creating duplicates. Identical events get a stable `-2`, `-3`, … suffix.
+- On success the console prints `ICS calendar saved: <path>` for a new file or
+  `ICS calendar overwritten: <path>` when an existing file was replaced, and the path is written to
+  the log. Skipped/cancelled interactive export is also logged. Invalid `--remind-days` values
+  (empty, negative, non-integer) are rejected with a usage error.
+
+Example `.ics` entry for a repeating monthly rent event:
+
+```text
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//CalcDays//calcdays 0.1.0//EN
+CALSCALE:GREGORIAN
+BEGIN:VEVENT
+UID:calcdays-0123456789abcdef0123456789abcdef@calcdays.local
+DTSTAMP:20261226T123045Z
+DTSTART;VALUE=DATE:20260131
+DTEND;VALUE=DATE:20260201
+SUMMARY:rent
+DESCRIPTION:Monthly rent payment.
+RRULE:FREQ=MONTHLY;BYMONTHDAY=-1;UNTIL=20271231
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Reminder
+TRIGGER:-P5D
+END:VALARM
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Reminder
+TRIGGER:PT0S
+END:VALARM
+END:VEVENT
+END:VCALENDAR
+```
+
 ## Command line arguments
 
 ```text
-calcdays [--config PATH] [--history-dir PATH]
-# or: python -m calcdays [--config PATH] [--history-dir PATH]
-# or: python main.py [--config PATH] [--history-dir PATH]
+calcdays [--config PATH] [--history-dir PATH] [--ics PATH] [--remind-days DAYS]
+# or: python -m calcdays [--config PATH] [--history-dir PATH] [--ics PATH] [--remind-days DAYS]
+# or: python main.py [--config PATH] [--history-dir PATH] [--ics PATH] [--remind-days DAYS]
 ```
 
 - `--config PATH` — path to a `.json` config or a legacy `.py` config.
 - `--history-dir PATH` — base directory for report files instead of `Dates_from_history`
   (default: `Dates_from_history` in the folder next to the executable or project root).
+- `--ics PATH` — export upcoming events to an iCalendar file at `PATH` without the interactive
+  prompt (otherwise the program asks after the report; default path:
+  `<app_dir>/ics/calendar.ics`).
+- `--remind-days DAYS` — comma-separated reminder days before each event for `--ics`
+  (default: `5,0`).
 - `--help` — show the arguments and exit.
 
 ## Logging
@@ -245,8 +333,10 @@ Each run writes a UTF-8 log file next to the application/project:
 
 `<app_dir>` is the project root when run as a script or the exe folder for the built executable.
 The date in the file name is the calculation/report date. The log records the application start and
-calculation date, selected mode, config file path and number of events, saved report path, handled
-errors and exits by `Q`/interrupted input. Console output is not changed.
+calculation date, selected mode, config file path and number of events, saved report path, saved
+`.ics` path (or skipped/cancelled export) when the interactive export runs, handled errors and exits
+by `Q`/interrupted input. Console output includes the optional
+`ICS calendar saved: <path>` / `ICS calendar overwritten: <path>` line.
 
 The log level defaults to `INFO`; override it with the `CALCDAYS_LOG_LEVEL` environment variable
 (for example `DEBUG`, `WARNING`).

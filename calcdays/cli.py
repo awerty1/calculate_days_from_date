@@ -5,12 +5,15 @@ import sys
 from pathlib import Path
 
 from . import config_loader
+from . import ics
 
 
 DEFAULT_CONFIG_JSON = "date_calculation.json"
 LEGACY_CONFIG_PY = "date_calculation.py"
 EXAMPLE_CONFIG_JSON = "date_calculation_example.json"
 DEFAULT_HISTORY_DIR = "Dates_from_history"
+DEFAULT_ICS_DIR = "ics"
+DEFAULT_ICS_FILENAME = "calendar.ics"
 
 
 def default_app_dir():
@@ -26,6 +29,11 @@ def default_app_dir():
 def default_history_dir():
     """Return the default base directory for report history."""
     return default_app_dir() / DEFAULT_HISTORY_DIR
+
+
+def default_ics_path():
+    """Return the default .ics calendar file path."""
+    return default_app_dir() / DEFAULT_ICS_DIR / DEFAULT_ICS_FILENAME
 
 
 def find_default_config(base_dir=None):
@@ -44,6 +52,13 @@ def find_default_config(base_dir=None):
         f"or {LEGACY_CONFIG_PY}. Pass --config PATH "
         f"(for example, {EXAMPLE_CONFIG_JSON})."
     )
+
+
+def _parse_remind_days_argument(value):
+    try:
+        return ics.parse_remind_days(value)
+    except ics.RemindDaysError as error:
+        raise argparse.ArgumentTypeError(str(error)) from None
 
 
 def build_parser():
@@ -70,6 +85,26 @@ def build_parser():
             "(default: Dates_from_history in exe/project folder)."
         ),
     )
+    parser.add_argument(
+        "--ics",
+        type=Path,
+        default=None,
+        metavar="PATH",
+        help=(
+            "Export upcoming events to an iCalendar (.ics) file at PATH "
+            "without prompting (otherwise the program asks after the report)."
+        ),
+    )
+    parser.add_argument(
+        "--remind-days",
+        type=_parse_remind_days_argument,
+        default=ics.DEFAULT_REMIND_DAYS,
+        metavar="DAYS",
+        help=(
+            "Comma-separated reminder days before each event for --ics "
+            "(default: 5,0)."
+        ),
+    )
     return parser
 
 
@@ -86,6 +121,8 @@ def run(argv=None, today=None):
         today=today,
         config_path=args.config,
         history_dir=args.history_dir,
+        ics_path=args.ics,
+        remind_days=args.remind_days,
     )
 
 
