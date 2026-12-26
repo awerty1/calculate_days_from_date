@@ -153,6 +153,34 @@ class TestMessageFormatterStaticTexts(unittest.TestCase):
             f"{Fore.RED}Config save error: boom{Fore.RESET}",
         )
 
+    def test_create_template_config_prompt(self):
+        expected = (
+            f"{Fore.YELLOW}No date_calculation.json or date_calculation.py found in "
+            f"C:/app.{Fore.RESET}\n"
+            f"Create date_calculation.json from the example template? "
+            f"({Fore.GREEN}Y{Fore.RESET}/{Fore.RED}N{Fore.RESET}, default N): "
+        )
+        self.assertEqual(
+            self.msg.create_template_config_prompt("C:/app"), expected
+        )
+
+    def test_config_template_created(self):
+        expected = (
+            f"{Fore.GREEN}Config template created: "
+            f"C:/app/date_calculation.json{Fore.RESET}\n"
+            "Edit the events in this file, then start CalcDays again and choose F."
+        )
+        self.assertEqual(
+            self.msg.config_template_created("C:/app/date_calculation.json"),
+            expected,
+        )
+
+    def test_config_create_error(self):
+        self.assertEqual(
+            self.msg.config_create_error("disk full"),
+            f"{Fore.RED}Config template error: disk full{Fore.RESET}",
+        )
+
     def test_invalid_input(self):
         self.assertEqual(
             self.msg.invalid_input("X"),

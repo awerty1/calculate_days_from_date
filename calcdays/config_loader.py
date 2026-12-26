@@ -32,6 +32,24 @@ JSON_TARGET_FIELDS = (
 )
 JSON_TARGET_REQUIRED = ("target_date", "title")
 
+TEMPLATE_CONFIG_DATA = {
+    "events": [
+        {
+            "kind": "interval",
+            "start_date": "2026-11-12",
+            "num_days": 88,
+            "title": "phone",
+            "description": "Payment for my phone.",
+        },
+        {
+            "kind": "target",
+            "target_date": "2027-01-15",
+            "title": "Meter verification",
+            "description": "Time before meter verification",
+        },
+    ]
+}
+
 
 class ConfigError(Exception):
     """Raised when file-based event configuration is missing or inconsistent."""
@@ -178,6 +196,19 @@ def save_events_to_json(path, events, append=False):
     ) + "\n"
     path.parent.mkdir(parents=True, exist_ok=True)
     _write_text_atomic(path, content)
+
+
+def create_template_config(path):
+    """Create a JSON config from the built-in example without overwriting."""
+    path = Path(path)
+    if path.exists():
+        raise ConfigError(f"Config file already exists: {path}")
+    content = json.dumps(
+        TEMPLATE_CONFIG_DATA, ensure_ascii=False, indent=2
+    ) + "\n"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _write_text_atomic(path, content)
+    return path
 
 
 def _write_text_atomic(path, content):

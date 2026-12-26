@@ -53,11 +53,12 @@ Choose `F` to load events from the config (or `M` for manual input). After the r
 to export upcoming events to `.ics` (press Enter to accept `<app_dir>/ics/calendar.ics`).
 See [Demo output](#demo-output) for example reports.
 
-No config file yet? Run `calcdays` and choose `M` — manual input needs no files, and after entering
-events you can optionally save them to `date_calculation.json` in the program folder. Next time
-choose `F` (or run `calcdays` without `--config`) to load that file automatically. Release archives
-and the repository include `date_calculation_example.json` and `date_calculation_example.py` as
-templates: copy and edit one, or pass `--config path/to/file.json`.
+No config file yet? Run `calcdays` and choose `F` — CalcDays offers to create
+`date_calculation.json` from the example template; press `Y`, edit the events in that file, and run
+the program again (`F` loads it automatically, or pass `--config path/to/file.json`). You can also
+choose `M` — manual input needs no files, and after entering events you can optionally save them to
+`date_calculation.json` in the program folder. Release archives and the repository also include
+`date_calculation_example.json` and `date_calculation_example.py` as ready-made examples.
 
 ## HOW TO USE
 
@@ -149,8 +150,10 @@ When `--config` is not passed, file mode searches the app folder (next to the ex
 root for a checkout, or the current folder for a pip-installed `calcdays`):
 1. `date_calculation.json` — used if present;
 2. `date_calculation.py` — legacy fallback if the JSON config is absent;
-3. otherwise a clear `Config error` explains where to create `date_calculation.json` and to pass
-   `--config` (for example, `--config date_calculation_example.json`).
+3. otherwise CalcDays offers to create `date_calculation.json` from the built-in example template
+   (`Y` creates the file and exits with instructions; `N` or Enter shows the `Config error` with
+   hints to pass `--config` or choose `M`). An explicit `--config PATH` that does not exist reports
+   an error and never creates files.
 
 If `date_calculation.json` exists but contains invalid JSON or an invalid schema, the program reports
 a `Config error` and does not fall back to `date_calculation.py`.

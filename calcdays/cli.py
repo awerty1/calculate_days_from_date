@@ -36,6 +36,20 @@ def default_ics_path():
     return default_app_dir() / DEFAULT_ICS_DIR / DEFAULT_ICS_FILENAME
 
 
+class MissingDefaultConfigError(config_loader.ConfigError):
+    """Raised when no default config file exists in the app directory."""
+
+    def __init__(self, base):
+        self.base = Path(base)
+        super().__init__(
+            f"Config file not found in {self.base}: expected "
+            f"{DEFAULT_CONFIG_JSON} or {LEGACY_CONFIG_PY}. Create "
+            f"{DEFAULT_CONFIG_JSON} there, pass --config PATH "
+            f"(for example, --config {EXAMPLE_CONFIG_JSON}), or choose M "
+            f"for manual input."
+        )
+
+
 def find_default_config(base_dir=None):
     """Find the default config: JSON first, then legacy Python config."""
     base = Path(base_dir) if base_dir is not None else default_app_dir()
@@ -47,11 +61,7 @@ def find_default_config(base_dir=None):
     if py_path.is_file():
         return py_path
 
-    raise config_loader.ConfigError(
-        f"Config file not found in {base}: expected {DEFAULT_CONFIG_JSON} "
-        f"or {LEGACY_CONFIG_PY}. Create {DEFAULT_CONFIG_JSON} there, or pass "
-        f"--config PATH (for example, --config {EXAMPLE_CONFIG_JSON})."
-    )
+    raise MissingDefaultConfigError(base)
 
 
 def _parse_remind_days_argument(value):

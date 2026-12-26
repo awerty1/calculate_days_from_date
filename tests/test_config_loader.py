@@ -871,6 +871,58 @@ class TestSaveEventsToJson(unittest.TestCase):
         self.assertEqual(list(self.tmp_path.iterdir()), [path])
 
 
+class TestCreateTemplateConfig(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp_path = Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_create_template_config_writes_valid_example_and_creates_dirs(self):
+        path = self.tmp_path / "nested" / "date_calculation.json"
+
+        result = config_loader.create_template_config(path)
+
+        self.assertEqual(result, path)
+        self.assertTrue(path.is_file())
+        events = config_loader.load_events_from_json(path)
+        self.assertEqual(
+            events,
+            [
+                domain.Event.interval(
+                    "phone",
+                    "Payment for my phone.",
+                    date(2026, 11, 12),
+                    88,
+                ),
+                domain.Event.target(
+                    "Meter verification",
+                    "Time before meter verification",
+                    date(2027, 1, 15),
+                ),
+            ],
+        )
+        root_example = (
+            Path(__file__).resolve().parent.parent
+            / "date_calculation_example.json"
+        )
+        self.assertEqual(
+            json.loads(path.read_text(encoding="utf-8")),
+            json.loads(root_example.read_text(encoding="utf-8")),
+        )
+
+    def test_create_template_config_refuses_existing_file(self):
+        path = self.tmp_path / "date_calculation.json"
+        path.write_text("keep me", encoding="utf-8")
+
+        with self.assertRaises(config_loader.ConfigError) as context:
+            config_loader.create_template_config(path)
+
+        self.assertIn("Config file already exists", str(context.exception))
+        self.assertEqual(path.read_text(encoding="utf-8"), "keep me")
+
+
 class TestJsonRepeatConfig(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()

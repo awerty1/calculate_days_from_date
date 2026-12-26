@@ -348,6 +348,34 @@ class TestManualConfigSavePrompts(unittest.TestCase):
         self.assertIn("Invalid input choice(xY). Please enter Y or N.", output.getvalue())
         self.assertIn("Invalid input choice(yes).", output.getvalue())
 
+    def test_create_template_choice_accepts_y_n_and_empty_defaults_to_n(self):
+        with patch("builtins.input", side_effect=["y"]):
+            self.assertEqual(
+                input_utils.input_create_template_config("C:/app"), "Y"
+            )
+        with patch("builtins.input", side_effect=[" N "]):
+            self.assertEqual(
+                input_utils.input_create_template_config("C:/app"), "N"
+            )
+        with patch("builtins.input", side_effect=[""]):
+            self.assertEqual(
+                input_utils.input_create_template_config("C:/app"), "N"
+            )
+
+    def test_create_template_choice_reprompts_invalid_preserving_case(self):
+        output = io.StringIO()
+        with patch("builtins.input", side_effect=["xY", "yes", " Y "]):
+            with contextlib.redirect_stdout(output):
+                result = input_utils.input_create_template_config("C:/app")
+
+        self.assertEqual(result, "Y")
+        printed = output.getvalue()
+        self.assertEqual(
+            printed.count("Invalid input choice("), 2
+        )
+        self.assertIn("Invalid input choice(xY). Please enter Y or N.", printed)
+        self.assertIn("Invalid input choice(yes).", printed)
+
     def test_config_path_empty_uses_default_and_q_skips(self):
         default_path = "C:/app/date_calculation.json"
         with patch("builtins.input", return_value=""):

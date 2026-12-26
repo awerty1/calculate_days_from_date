@@ -154,7 +154,24 @@ def main(
         if mode == "M":
             print(msg.manual_mode_notice())
 
-        events = collect_events(mode, config_path=config_path)
+        events = None
+        try:
+            events = collect_events(mode, config_path=config_path)
+        except cli.MissingDefaultConfigError as error:
+            if mode != "F" or config_path is not None:
+                raise
+            if input_utils.input_create_template_config(error.base) == "Y":
+                target = error.base / cli.DEFAULT_CONFIG_JSON
+                try:
+                    created = config_loader.create_template_config(target)
+                except (config_loader.ConfigError, OSError) as create_error:
+                    logger.error("Config template error: %s", create_error)
+                    print(msg.config_create_error(create_error))
+                    return 1, False
+                logger.info("Config template created: %s", created)
+                print(msg.config_template_created(created))
+                return 0, True
+            raise
         if events is None:
             logger.info("Exit: user chose Q during input")
             print(msg.exiting())

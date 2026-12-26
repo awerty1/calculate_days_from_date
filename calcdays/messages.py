@@ -169,6 +169,27 @@ class MessageFormatter:
             f"{Fore.RED}Invalid input choice({choice}). Please enter Y or N.{Fore.RESET}"
         )
 
+    def create_template_config_prompt(self, base):
+        """Prompt to create date_calculation.json from the example template"""
+        return (
+            f"{Fore.YELLOW}No date_calculation.json or date_calculation.py found in "
+            f"{base}.{Fore.RESET}{self.newline}"
+            f"Create date_calculation.json from the example template? "
+            f"({Fore.GREEN}Y{Fore.RESET}/{Fore.RED}N{Fore.RESET}, default N): "
+        )
+
+    def config_template_created(self, path):
+        """Message shown after creating a JSON config template"""
+        return (
+            f"{Fore.GREEN}Config template created: {path}{Fore.RESET}"
+            f"{self.newline}"
+            "Edit the events in this file, then start CalcDays again and choose F."
+        )
+
+    def config_create_error(self, error):
+        """Message about a failure to create the JSON config template"""
+        return f"{Fore.RED}Config template error: {error}{Fore.RESET}"
+
     def config_path_prompt(self, default_path):
         """Prompt for the JSON config path to save manual events to"""
         return (

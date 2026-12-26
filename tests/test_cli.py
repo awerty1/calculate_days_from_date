@@ -163,15 +163,17 @@ class TestCliPaths(unittest.TestCase):
             self.assertEqual(cli.find_default_config(), json_path)
 
     def test_find_default_config_missing_lists_candidates_and_hint(self):
-        with self.assertRaises(config_loader.ConfigError) as context:
+        with self.assertRaises(cli.MissingDefaultConfigError) as context:
             cli.find_default_config(self.tmp_path)
 
         message = str(context.exception)
+        self.assertEqual(context.exception.base, self.tmp_path)
         self.assertIn(cli.DEFAULT_CONFIG_JSON, message)
         self.assertIn(cli.LEGACY_CONFIG_PY, message)
         self.assertIn("--config", message)
         self.assertIn(f"Create {cli.DEFAULT_CONFIG_JSON} there", message)
         self.assertIn(cli.EXAMPLE_CONFIG_JSON, message)
+        self.assertIn("choose M", message)
         self.assertIn(str(self.tmp_path), message)
 
 
@@ -317,7 +319,7 @@ class TestCliRun(unittest.TestCase):
 
         with patch.object(
             cli, "default_app_dir", return_value=empty_app_dir
-        ), patch("builtins.input", side_effect=["F"]):
+        ), patch("builtins.input", side_effect=["F", "N"]):
             with contextlib.redirect_stdout(output):
                 exit_code = cli.run([], today=date(2026, 6, 15))
 
@@ -326,6 +328,29 @@ class TestCliRun(unittest.TestCase):
         self.assertIn("Config error: Config file not found", text)
         self.assertIn("--config", text)
         self.assertNotIn("Traceback", text)
+        self.assertFalse((empty_app_dir / cli.DEFAULT_CONFIG_JSON).exists())
+        self.assertFalse(
+            (empty_app_dir / "Dates_from_history" / "2026-06-15").exists()
+        )
+
+    def test_run_creates_template_config_from_default_prompt(self):
+        empty_app_dir = self.tmp_path / "empty"
+        empty_app_dir.mkdir()
+        output = io.StringIO()
+
+        with patch.object(
+            cli, "default_app_dir", return_value=empty_app_dir
+        ), patch("builtins.input", side_effect=["F", "Y", ""]):
+            with contextlib.redirect_stdout(output):
+                exit_code = cli.run([], today=date(2026, 6, 15))
+
+        self.assertEqual(exit_code, 0)
+        config_path = empty_app_dir / cli.DEFAULT_CONFIG_JSON
+        self.assertTrue(config_path.is_file())
+        self.assertEqual(len(config_loader.load_events_from_json(config_path)), 2)
+        text = output.getvalue()
+        self.assertIn(f"Config template created: {config_path}", text)
+        self.assertIn("start CalcDays again and choose F", text)
         self.assertFalse(
             (empty_app_dir / "Dates_from_history" / "2026-06-15").exists()
         )

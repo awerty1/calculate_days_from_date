@@ -80,12 +80,12 @@ CLI-аргументы (`calcdays/cli.py`): `--config PATH` (`.json` или lega
 | `calcdays/__init__.py` | Версия пакета `__version__` (сейчас `0.1.0`, SemVer; тег релиза `vX.Y.Z` должен совпадать). |
 | `calcdays/__main__.py` | Точка входа `python -m calcdays` → `cli.run()`. |
 | `calcdays/main.py` | Тонкий CLI: `select_mode`, `collect_events`, `maybe_save_manual_config`, `render_and_save` (возвращает `results`), `maybe_export_ics` (интерактивный экспорт после отчёта или явный `ics_path`), `main(today=None, config_path=None, history_dir=None, ics_path=None, remind_days=None)` → `(exit_code, wait_for_enter)`, `run_cli(...)`; печатает `ics_saved`/`ics_overwritten`. Без расчётов, цветов и длинных шаблонов. |
-| `calcdays/cli.py` | `argparse` (`--config`, `--history-dir`, `--ics`, `--remind-days`; `--remind-days` валидируется через `ics.parse_remind_days`), `default_app_dir`/`default_history_dir`/`default_ics_path` (`sys.frozen` → папка exe; иначе корень проекта при запуске из checkout или текущая папка для установленного пакета; история по умолчанию — `<app_dir>/Dates_from_history`, `.ics` — `<app_dir>/ics/calendar.ics`), `find_default_config` (JSON → legacy `.py` → `ConfigError` с подсказкой создать `date_calculation.json` в папке или передать `--config`), `parse_args`, `run` (лениво импортирует `.main`, чтобы избежать цикла); `build_parser` показывает в `--help` блок `First run:` с примерами и пояснением, где искать конфиг. |
+| `calcdays/cli.py` | `argparse` (`--config`, `--history-dir`, `--ics`, `--remind-days`; `--remind-days` валидируется через `ics.parse_remind_days`), `default_app_dir`/`default_history_dir`/`default_ics_path` (`sys.frozen` → папка exe; иначе корень проекта при запуске из checkout или текущая папка для установленного пакета; история по умолчанию — `<app_dir>/Dates_from_history`, `.ics` — `<app_dir>/ics/calendar.ics`), `MissingDefaultConfigError(ConfigError)` (хранит `.base`) из `find_default_config` (JSON → legacy `.py` → исключение с подсказками создать `date_calculation.json`, передать `--config` или выбрать `M`), `parse_args`, `run` (лениво импортирует `.main`, чтобы избежать цикла); `build_parser` показывает в `--help` блок `First run:` с примерами и пояснением, где искать конфиг. |
 | `calcdays/domain.py` | Чистое ядро: `Event` (`EventKind.INTERVAL`/`TARGET`, `RepeatPeriod`, фабрики `Event.interval`/`Event.target`), `EventResult` (включая `occurrence_index`/`occurrence_start_date`), `RemainingStatus`, исключения, `parse_date`, `add_days`, `add_months`, `days_since`, `days_until`, `classify_remaining`, `calculate_event(s)`; расчёт повторений от исходного якоря (ближайшая актуальная итерация или последняя при прошедшем `repeat_until`). Без I/O и цветов. |
-| `calcdays/config_loader.py` | `load_events_from_module(module)`, `load_events_from_json(path)`, `load_events_from_py(path)`, `load_events_from_file(path)` (выбор `.json`/legacy `.py` по расширению), `events_to_json_data(events)`, `save_events_to_json(path, events, append=False)` (атомарная запись UTF-8, при `append` валидирует существующий JSON) и `ConfigError`: JSON-схема `events` (`kind` interval/target + необязательные `repeat`/`repeat_interval`/`repeat_until`), legacy-списки и `target_events`, проверка атрибутов/ключей/типов/длин/повторений, сборка `domain.Event`. Без печати, `colorama` и жёсткого импорта `date_calculation.py`. |
+| `calcdays/config_loader.py` | `load_events_from_module(module)`, `load_events_from_json(path)`, `load_events_from_py(path)`, `load_events_from_file(path)` (выбор `.json`/legacy `.py` по расширению), `events_to_json_data(events)`, `save_events_to_json(path, events, append=False)` (атомарная запись UTF-8, при `append` валидирует существующий JSON), `TEMPLATE_CONFIG_DATA`/`create_template_config(path)` (встроенный шаблон `date_calculation_example.json`, без перезаписи существующего файла, атомарная запись) и `ConfigError`: JSON-схема `events` (`kind` interval/target + необязательные `repeat`/`repeat_interval`/`repeat_until`), legacy-списки и `target_events`, проверка атрибутов/ключей/типов/длин/повторений, сборка `domain.Event`. Без печати, `colorama` и жёсткого импорта `date_calculation.py`. |
 | `calcdays/ics.py` | Экспорт iCalendar только на stdlib: `DEFAULT_REMIND_DAYS=(5,0)`, `RemindDaysError`, `parse_remind_days`/`normalize_remind_days`, `escape_text`, `fold_line` (75 октетов UTF-8), `build_calendar(results, remind_days, dtstamp)`, `write_calendar(path, content)` (атомарно, точные CRLF-байты), `export_ics(...)` → `Path`; `RRULE`, `VALARM`, стабильные `UID`, пропуск `days_until < 0`, создание родительских папок. Без печати, `colorama` и `messages`. |
-| `calcdays/input_utils.py` | Ручной ввод (циклы без рекурсии): `input_start_date`, `input_target_dates`, `input_num_days`, `input_titles`, `input_descriptions`, `input_manual` (выбор `I`/`T`/`Q`) → `list[domain.Event] | None`; промпты сохранения `input_save_manual_config` (`Y`/`N`, пусто = `N`), `input_config_path` (пусто = путь по умолчанию, `Q` = отмена; без расширения добавляется `.json`, иное расширение отклоняется с переспросом), `input_existing_config_action` (`A`/`O`/`Q`); интерактивный экспорт `input_export_ics` (`Y`/`N`, пусто = `N`) и `input_ics_path` (пусто = путь по умолчанию, `Q` = отмена; без расширения добавляется `.ics`, каталог/путь со слэшем → `calendar.ics` внутри, иное расширение отклоняется с переспросом). Без `colorama`. |
-| `calcdays/messages.py` | Класс `MessageFormatter`: все тексты/форматирование (цвета, разделители, `#`-заголовки), `manual_input_warning()` (блок `CalcDays quick start` с пояснениями M/F и предупреждением), блоки события `console_event_block`, `file_event_block`, `file_report`, `repeat_line`, `ics_saved(path)`, `ics_overwritten(path)`, `export_ics_prompt()`, `ics_path_prompt(default_path)`, `invalid_ics_path(path)`, `existing_ics_prompt(path)`, `invalid_ics_action(choice)` и `invalid_remind_days(error)`. |
+| `calcdays/input_utils.py` | Ручной ввод (циклы без рекурсии): `input_start_date`, `input_target_dates`, `input_num_days`, `input_titles`, `input_descriptions`, `input_manual` (выбор `I`/`T`/`Q`) → `list[domain.Event] | None`; промпты сохранения `input_save_manual_config` (`Y`/`N`, пусто = `N`), `input_create_template_config(base_dir)` (`Y`/`N`, пусто = `N`, предложение создать `date_calculation.json` из шаблона), `input_config_path` (пусто = путь по умолчанию, `Q` = отмена; без расширения добавляется `.json`, иное расширение отклоняется с переспросом), `input_existing_config_action` (`A`/`O`/`Q`); интерактивный экспорт `input_export_ics` (`Y`/`N`, пусто = `N`) и `input_ics_path` (пусто = путь по умолчанию, `Q` = отмена; без расширения добавляется `.ics`, каталог/путь со слэшем → `calendar.ics` внутри, иное расширение отклоняется с переспросом). Без `colorama`. |
+| `calcdays/messages.py` | Класс `MessageFormatter`: все тексты/форматирование (цвета, разделители, `#`-заголовки), `manual_input_warning()` (блок `CalcDays quick start` с пояснениями M/F и предупреждением, ширина рамки `=` по самой длинной строке), `create_template_config_prompt(base)`, `config_template_created(path)`, `config_create_error(error)`, блоки события `console_event_block`, `file_event_block`, `file_report`, `repeat_line`, `ics_saved(path)`, `ics_overwritten(path)`, `export_ics_prompt()`, `ics_path_prompt(default_path)`, `invalid_ics_path(path)`, `existing_ics_prompt(path)`, `invalid_ics_action(choice)` и `invalid_remind_days(error)`. |
 | `calcdays/file_utils.py` | `create_output_filename(today, base_dir='Dates_from_history')` — создаёт каталог и возвращает свободный путь `output_<date>[_N].txt`; `write_report(filename, content)` — атомарная запись UTF-8 через временный файл. |
 | `calcdays/logging_config.py` | Настройка `logging`: `default_log_dir`, `log_path`, `resolve_log_level`, `configure_logging(report_date, log_dir=None, level=None)`, `get_logger`, `close_logging`; файл `<app_dir>/logs/calc_days_<date>.log` в UTF-8, формат `дата время УРОВЕНЬ сообщение`, уровень из `CALCDAYS_LOG_LEVEL` (по умолчанию `INFO`). Без печати и `colorama`. |
 | `date_calculation.py` | Рабочие (личные) legacy-данные пользователя; в `.gitignore`, не вшивается в exe. |
@@ -123,9 +123,11 @@ CLI-аргументы (`calcdays/cli.py`): `--config PATH` (`.json` или lega
   предложения (`[.!?]` + пробел) начинаются с новой строки, длинные строки переносятся по словам
   на ширину `block_width - 13` (`textwrap`, без разрыва слов/дефисов); пустое описание — `NONE`.
 - `calcdays/config_loader.py` — чтение/валидация JSON и legacy `.py`, возвращает `list[domain.Event]`, а также
-  сериализация/атомарная запись JSON (`events_to_json_data`, `save_events_to_json`);
+  сериализация/атомарная запись JSON (`events_to_json_data`, `save_events_to_json`) и встроенный шаблон
+  конфига (`TEMPLATE_CONFIG_DATA`, `create_template_config`);
   зависит от `domain`; не печатает и не импортирует `colorama`/`date_calculation.py`.
-- `calcdays/input_utils.py` — интерактивный ввод, промпты сохранения ручного конфига и экспорта `.ics`; использует
+- `calcdays/input_utils.py` — интерактивный ввод, промпты сохранения ручного конфига, создания шаблона конфига
+  и экспорта `.ics`; использует
   `domain.parse_date` и `MessageFormatter`; не импортирует `colorama` и не использует рекурсию для
   повторов.
 - `calcdays/file_utils.py` — только файловые операции отчётов (stdlib); не печатает и не импортирует `colorama`.
@@ -211,10 +213,17 @@ python -m PyInstaller calcdays.spec
    Ошибка сохранения (`ConfigError`/`OSError`) печатается `config_save_error`, логируется, отчёт
    всё равно формируется, `main()` возвращает `(1, True)`.
 3. Режим `F`: `collect_events("F", config_path)` берёт явный путь или `cli.find_default_config()`
-   (`date_calculation.json` → legacy `date_calculation.py` в папке exe/корне проекта) и вызывает
+   (`date_calculation.json` → legacy `date_calculation.py` в папке exe/корне проекта/текущей папке) и вызывает
    `config_loader.load_events_from_file(path)`: `.json` — схема `{"events": [...]}` с `kind`
    `"interval"`/`"target"`, `.py` — прежние списки `start_dates`/`num_days_list`/`titles`/`descriptions`
-   и необязательный `target_events`. `ConfigError`/`InvalidDateError` печатаются через
+   и необязательный `target_events`. Если при поиске по умолчанию (`config_path is None`) конфига нет,
+   `find_default_config` бросает `MissingDefaultConfigError`, `main()` спрашивает
+   `input_create_template_config(error.base)` (`Y`/`N`, пусто = `N`): при `Y` создаёт
+   `<base>/date_calculation.json` через `config_loader.create_template_config`, печатает
+   `config_template_created`, логирует `Config template created: <path>` и возвращает `(0, True)`;
+   ошибка создания (`ConfigError`/`OSError`) — `config_create_error` в консоль и лог, `(1, False)`;
+   при `N`/пустом вводе исключение уходит в общий `ConfigError`. Явный отсутствующий `--config`
+   никогда не предлагает создать файл. `ConfigError`/`InvalidDateError` печатаются через
    `MessageFormatter` и завершают сценарий без traceback.
 4. `render_and_save(events, today, msg, history_dir=None)`: `domain.calculate_events(events, today)` →
    `block_width = msg.report_block_width(results)` → `msg.file_report(results, width=block_width)`
@@ -233,7 +242,7 @@ python -m PyInstaller calcdays.spec
    `ICS calendar overwritten: <path>` при замене существующего файла, в консоль — `msg.ics_saved(path)`
    или `msg.ics_overwritten(path)`.
    `main()` возвращает `(exit_code, wait_for_enter)`: успешный отчёт — `(0, True)`, успешный отчёт
-   с ошибкой сохранения ручного конфига — `(1, True)`,
+   с ошибкой сохранения ручного конфига — `(1, True)`, созданный шаблон конфига — `(0, True)`,
    выход по `Q` — `(0, False)`, ошибки `ConfigError`/`InvalidDateError`/`DateOverflowError`/`OSError`
    и `KeyboardInterrupt`/`EOFError` — сообщение через `MessageFormatter`, `(1, False)` и без traceback;
    неверные `remind_days` при прямом вызове `main()` дают `invalid_remind_days` и `(1, False)`.
@@ -295,7 +304,11 @@ python -m PyInstaller calcdays.spec
 - При поиске конфига по умолчанию `date_calculation.json` имеет приоритет над legacy
   `date_calculation.py`; если JSON найден, но битый/неверной схемы, будет `ConfigError` без
   переключения на `.py`. Явный `--config` читается по расширению (`.json` или `.py`), ошибки
-  схемы/JSON/типов/дат дают `ConfigError` или `InvalidDateError` без traceback.
+  схемы/JSON/типов/дат дают `ConfigError` или `InvalidDateError` без traceback. Если при поиске
+  по умолчанию файла нет, предлагается создать `date_calculation.json` из встроенного шаблона
+  (`create_template_config` не перезаписывает существующий файл, пишет атомарно); шаблон совпадает
+  с `date_calculation_example.json` (проверяется тестом). Явный `--config` с отсутствующим файлом
+  шаблон не создаёт.
 - JSON строгий: корень — объект только с `events`; у события обязателен `kind` (`interval`/`target`);
   неизвестные/отсутствующие поля, неверные типы, `num_days` как `bool`, неверные даты и неверные
   поля повторений (`repeat` не из списка, `repeat_interval` не положительное целое,
@@ -315,8 +328,9 @@ python -m PyInstaller calcdays.spec
   продолжает без файлового лога. `main()` закрывает обработчики лога в `finally`.
 - Неверный ввод режима/типа события показывается в сообщении в исходном регистре (после `strip`),
   например `ggfdgfd` → `Invalid input choice(ggfdgfd).`; валидация при этом регистронезависимая.
-- Пауза `Press "Enter" for exit...` показывается только после успешно сформированного отчёта;
-  выход по `Q`, ошибки и прерывание ввода завершаются без неё.
+- Пауза `Press "Enter" for exit...` показывается только после успешно сформированного отчёта
+  или создания шаблона конфига (`wait_for_enter=True`); выход по `Q`, ошибки и прерывание ввода
+  завершаются без неё.
 - `.ics` создаётся после отчёта по интерактивному запросу `Y` (пусто = `N`) или сразу при явном
   `--ics PATH` (путь к файлу, не папка). Путь по умолчанию — `<app_dir>/ics/calendar.ics`; при вводе
   пути без расширения добавляется `.ics`, относительные пути (включая голое имя) разрешаются внутри

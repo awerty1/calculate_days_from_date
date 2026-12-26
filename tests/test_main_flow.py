@@ -656,6 +656,115 @@ class TestMainFlowCharacterization(unittest.TestCase):
         self.assertEqual(result, (1, False))
         self.assertFalse(os.path.exists(self._report_path()))
 
+    def test_missing_explicit_config_does_not_offer_template_creation(self):
+        missing_path = os.path.join(self._tmp.name, "missing.json")
+
+        stdout, exit_code, prompts = self._run_cli_result(
+            ["F"], config_path=missing_path
+        )
+
+        self.assertEqual(exit_code, 1)
+        self.assertEqual(len(prompts), 1)
+        self.assertIn("Config error: Config file not found:", stdout)
+        self.assertNotIn("example template", stdout)
+        self.assertFalse(os.path.exists(missing_path))
+
+    def test_missing_default_config_creates_template_on_confirm(self):
+        app_dir = Path(self._tmp.name) / "app"
+        app_dir.mkdir()
+
+        with patch.object(
+            main_module.cli, "default_app_dir", return_value=app_dir
+        ):
+            stdout, result = self._run_main_result(["F", "Y"])
+
+        self.assertEqual(result, (0, True))
+        config_path = app_dir / "date_calculation.json"
+        self.assertTrue(config_path.is_file())
+        self.assertEqual(
+            len(config_loader.load_events_from_json(config_path)), 2
+        )
+        self.assertIn(f"Config template created: {config_path}", stdout)
+        self.assertIn(
+            "Edit the events in this file, then start CalcDays again and choose F.",
+            stdout,
+        )
+        self.assertIn(
+            f"Config template created: {config_path}", self._read_log()
+        )
+        self.assertFalse(os.path.exists(self._report_path()))
+
+    def test_missing_default_config_declined_prints_config_error(self):
+        app_dir = Path(self._tmp.name) / "app"
+        app_dir.mkdir()
+
+        with patch.object(
+            main_module.cli, "default_app_dir", return_value=app_dir
+        ):
+            stdout, exit_code, prompts = self._run_cli_result(["F", "n"])
+
+        self.assertEqual(exit_code, 1)
+        self.assertEqual(len(prompts), 2)
+        self.assertEqual(
+            prompts[1],
+            main_module.MessageFormatter().create_template_config_prompt(
+                app_dir
+            ),
+        )
+        self.assertFalse((app_dir / "date_calculation.json").exists())
+        self.assertIn(
+            f"Config file not found in {app_dir}", stdout
+        )
+        self.assertIn("Config error: Config file not found", stdout)
+        self.assertNotIn("Config template created:", stdout)
+        self.assertFalse(os.path.exists(self._report_path()))
+
+    def test_missing_default_config_template_error_is_reported(self):
+        app_dir = Path(self._tmp.name) / "app"
+        app_dir.mkdir()
+
+        with patch.object(
+            main_module.cli, "default_app_dir", return_value=app_dir
+        ), patch.object(
+            main_module.config_loader,
+            "create_template_config",
+            side_effect=OSError("disk full"),
+        ):
+            stdout, result = self._run_main_result(["F", "Y"])
+
+        self.assertEqual(result, (1, False))
+        self.assertIn("Config template error: disk full", stdout)
+        self.assertNotIn("Traceback", stdout)
+        self.assertIn(
+            "Config template error: disk full", self._read_log()
+        )
+        self.assertFalse((app_dir / "date_calculation.json").exists())
+
+    def test_run_cli_waits_for_enter_after_template_creation(self):
+        app_dir = Path(self._tmp.name) / "app"
+        app_dir.mkdir()
+
+        with patch.object(
+            main_module.cli, "default_app_dir", return_value=app_dir
+        ):
+            stdout, exit_code, prompts = self._run_cli_result(
+                ["F", "Y", ""]
+            )
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(len(prompts), 3)
+        self.assertEqual(
+            prompts[1],
+            main_module.MessageFormatter().create_template_config_prompt(
+                app_dir
+            ),
+        )
+        self.assertEqual(
+            prompts[2], main_module.MessageFormatter().exit_prompt()
+        )
+        self.assertTrue((app_dir / "date_calculation.json").is_file())
+        self.assertIn("Config template created:", stdout)
+
     def test_quit_at_mode_selection(self):
         stdout = self._run_main(["Q"])
 

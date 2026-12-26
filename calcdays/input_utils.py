@@ -179,6 +179,18 @@ def input_save_manual_config():
         print(_msg.invalid_yes_no(raw_choice))
 
 
+def input_create_template_config(base_dir):
+    """Ask whether to create a config template; returns Y or N."""
+    while True:
+        raw_choice = input(_msg.create_template_config_prompt(base_dir)).strip()
+        choice = raw_choice.upper()
+        if choice in ("Y", "N"):
+            return choice
+        if not raw_choice:
+            return "N"
+        print(_msg.invalid_yes_no(raw_choice))
+
+
 def input_config_path(default_path):
     """Ask for a JSON config path; empty uses default, Q skips saving.
 
