@@ -68,6 +68,7 @@ CLI-аргументы (`calcdays/cli.py`): `--config PATH` (`.json` или lega
 - Runtime: `colorama==0.4.6` (цветной вывод, `init(autoreset=True)` в `calcdays/main.py`); `requirements.txt`.
 - Сборка: `pyinstaller==6.15.0` (+ `altgraph`, `packaging`, `pefile`, `pyinstaller-hooks-contrib`, `setuptools`; `pywin32-ctypes` только для Windows) — `requirements-build.txt`.
 - Тесты: стандартный `unittest` + `unittest.mock` (pytest не используется). CI — GitHub Actions (`.github/workflows/tests.yml`) на `ubuntu-latest`, `windows-latest` и `macos-latest` с Python 3.13.
+- Релизы: `.github/workflows/release.yml` по тегу `v*` (тег обязан совпадать с `v{__version__}`): тесты, PyInstaller-сборка на Windows/Linux/macOS, smoke-тест `--help`, архивы через `scripts/package_release.py`, wheel/sdist через `python -m build`, `SHA256SUMS.txt` и GitHub Release через `gh`. Публикация на PyPI отложена (Trusted Publishing позже).
 - `requirements.txt` и `requirements-build.txt` — UTF-8; проект кроссплатформенный (Windows/Linux/macOS), Windows-специфичных API в коде нет. `calcdays.spec` собирает `dist/calcdays.exe` на Windows и `dist/calcdays` на Linux/macOS (PyInstaller не умеет кросс-компиляцию).
 
 ## Структура
@@ -76,7 +77,7 @@ CLI-аргументы (`calcdays/cli.py`): `--config PATH` (`.json` или lega
 | --- | --- |
 | `main.py` | Тонкая обёртка для запуска из checkout (`from calcdays.cli import run`), совместимость с прежним `python main.py`. |
 | `pyproject.toml` | Упаковка setuptools: пакет `calcdays`, динамическая версия из `calcdays.__version__`, зависимость `colorama==0.4.6`, `requires-python >= 3.11`, console script `calcdays = calcdays.cli:run`, метаданные MIT/README/URLs. |
-| `calcdays/__init__.py` | Версия пакета `__version__` (сейчас `0.1.0`). |
+| `calcdays/__init__.py` | Версия пакета `__version__` (сейчас `0.1.0`, SemVer; тег релиза `vX.Y.Z` должен совпадать). |
 | `calcdays/__main__.py` | Точка входа `python -m calcdays` → `cli.run()`. |
 | `calcdays/main.py` | Тонкий CLI: `select_mode`, `collect_events`, `maybe_save_manual_config`, `render_and_save` (возвращает `results`), `maybe_export_ics` (интерактивный экспорт после отчёта или явный `ics_path`), `main(today=None, config_path=None, history_dir=None, ics_path=None, remind_days=None)` → `(exit_code, wait_for_enter)`, `run_cli(...)`; печатает `ics_saved`/`ics_overwritten`. Без расчётов, цветов и длинных шаблонов. |
 | `calcdays/cli.py` | `argparse` (`--config`, `--history-dir`, `--ics`, `--remind-days`; `--remind-days` валидируется через `ics.parse_remind_days`), `default_app_dir`/`default_history_dir`/`default_ics_path` (`sys.frozen` → папка exe; иначе корень проекта при запуске из checkout или текущая папка для установленного пакета; история по умолчанию — `<app_dir>/Dates_from_history`, `.ics` — `<app_dir>/ics/calendar.ics`), `find_default_config` (JSON → legacy `.py` → `ConfigError`), `parse_args`, `run` (лениво импортирует `.main`, чтобы избежать цикла). |
@@ -91,12 +92,15 @@ CLI-аргументы (`calcdays/cli.py`): `--config PATH` (`.json` или lega
 | `date_calculation.json` | Рабочие (личные) JSON-данные пользователя; в `.gitignore`, не вшивается в exe. |
 | `date_calculation_example.json` | Пример JSON-конфига (interval + target) для режима `F`; в репозитории и в `datas` spec. |
 | `date_calculation_example.py` | Legacy Python-пример для режима `F`; хранится в репозитории. |
-| `tests/` | Юнит- и характеризационные тесты (`unittest`): домен, сообщения, ввод, файлы, логирование, конфиги, CLI, сквозной `main()`. |
+| `tests/` | Юнит- и характеризационные тесты (`unittest`): домен, сообщения, ввод, файлы, логирование, конфиги, CLI, `.ics`, упаковка релизного zip, сквозной `main()`. |
+| `scripts/package_release.py` | Сборка релизного архива `release-assets/calcdays-<tag>-<platform>.zip`: бинарник + `Readme.md`, `LICENSE`, `date_calculation_example.json`/`.py`; только stdlib; `--tag`, `--platform`, `--binary`, `--output-dir` (по умолчанию `release-assets`, в `.gitignore`). |
 | `calcdays.spec` | Конфигурация PyInstaller (one-file exe `dist/calcdays.exe` на Windows, `dist/calcdays` на Linux/macOS): `hiddenimports` модулей `calcdays.*` и примеры в `datas`; личные конфиги не вшиваются. В git отслеживается (`.gitignore`: `*.spec` + `!calcdays.spec`). |
 | `requirements.txt` | Runtime-зависимости (UTF-8): только `colorama`. |
 | `requirements-build.txt` | Зависимости сборки (UTF-8): `-r requirements.txt` + PyInstaller и его зависимости (`pywin32-ctypes` под маркером `sys_platform == "win32"`). |
 | `.github/workflows/tests.yml` | CI GitHub Actions: тесты на `ubuntu-latest`, `windows-latest` и `macos-latest` (Python 3.13) при push в `main`/`feature`, PR в `main` и вручную (`workflow_dispatch`). |
-| `Readme.md` | Пользовательская документация, установка/запуск на Windows и Linux/macOS, форматы конфигов, примеры вывода, тесты/сборка/CI, TODO-список. |
+| `.github/workflows/release.yml` | Релиз по тегу `v*`: проверка совпадения тега с `calcdays.__version__`, тесты, сборка PyInstaller (`windows-x64`, `linux-x64`, `macos`), smoke-тест `--help`, архивы через `scripts/package_release.py`, wheel/sdist (`python -m build`), `SHA256SUMS.txt`, создание/обновление GitHub Release через `gh` с `contents: write`. |
+| `CHANGELOG.md` | История версий в формате Keep a Changelog (текущая запись — `0.1.0` от 2026-12-26). |
+| `Readme.md` | Публичная документация CalcDays: бейджи CI/релиза/лицензии, быстрый старт, установка из Releases (`pipx`/бинарники), форматы конфигов, `.ics`, примеры вывода, тесты, релизы/SemVer, сборка. |
 | `refactor.txt` | Черновик/заметки, в `.gitignore`. |
 
 ## Слои и зависимости
@@ -158,6 +162,8 @@ CLI-аргументы (`calcdays/cli.py`): `--config PATH` (`.json` или lega
 # Сборка exe
 .venv\Scripts\python.exe -m pip install -r requirements-build.txt
 .venv\Scripts\python.exe -m PyInstaller calcdays.spec
+# упаковка релизного архива (пример для Windows)
+.venv\Scripts\python.exe scripts\package_release.py --tag v0.1.0 --platform windows-x64 --binary dist\calcdays.exe
 ```
 
 Linux/macOS (bash, с активированным `.venv`):
@@ -176,6 +182,10 @@ python -m PyInstaller calcdays.spec
   (Linux/macOS) — готовый бинарник; сборка выполняется на целевой ОС.
 - `date_calculation_example.json`/`.py` — примеры для `--config`; по умолчанию без аргументов
   ищутся `date_calculation.json`, затем `date_calculation.py`.
+- Прогон релиза: поднять `__version__` в `calcdays/__init__.py` и запись в `CHANGELOG.md`,
+  закоммитить, поставить тег `vX.Y.Z` (совпадает с версией) и запушить его — workflow
+  `.github/workflows/release.yml` создаст GitHub Release с бинарниками, wheel/sdist и
+  `SHA256SUMS.txt`. PyPI пока не публикуется.
 
 ## Поток данных
 
@@ -262,7 +272,8 @@ python -m PyInstaller calcdays.spec
   берут логгер через `logging_config.get_logger()`, консольный вывод не меняется.
 - При добавлении нового модуля, который импортируется в рантайме, добавьте его в `hiddenimports` в `calcdays.spec`.
 - Не коммитьте личные `date_calculation.py`, `date_calculation.json`, а также `Dates_from_history/`,
-  `logs/`, `refactor.txt`, `.venv/`, `build/`, `dist/` (исключение — отслеживаемый `calcdays.spec`).
+  `logs/`, `ics/`, `release-assets/`, `refactor.txt`, `.venv/`, `build/`, `dist/` (исключение — отслеживаемый `calcdays.spec`).
+- Версию меняйте по SemVer одновременно в `calcdays/__init__.py` и `CHANGELOG.md`; тег релиза — `v<version>`, иначе job `test` в `release.yml` упадёт до сборки. `scripts/package_release.py` не импортирует пакет и не печатает ничего кроме `Created <path>`.
 - Все текстовые файлы, включая `requirements*.txt`, сохраняйте в UTF-8 (LF; git `core.autocrlf`
   может делать CRLF в рабочем дереве Windows).
 - Код и тесты должны оставаться кроссплатформенными: пути — через `pathlib`/`os.path`, не
