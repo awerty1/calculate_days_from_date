@@ -49,8 +49,8 @@ def find_default_config(base_dir=None):
 
     raise config_loader.ConfigError(
         f"Config file not found in {base}: expected {DEFAULT_CONFIG_JSON} "
-        f"or {LEGACY_CONFIG_PY}. Pass --config PATH "
-        f"(for example, {EXAMPLE_CONFIG_JSON})."
+        f"or {LEGACY_CONFIG_PY}. Create {DEFAULT_CONFIG_JSON} there, or pass "
+        f"--config PATH (for example, --config {EXAMPLE_CONFIG_JSON})."
     )
 
 
@@ -65,6 +65,17 @@ def build_parser():
     parser = argparse.ArgumentParser(
         prog="calcdays",
         description="Calculate days until or since event dates.",
+        epilog=(
+            "First run:\n"
+            "  calcdays                                    # choose M for manual input\n"
+            "  calcdays --config date_calculation_example.json\n"
+            "\n"
+            "Without --config, file mode (F) looks for date_calculation.json, then\n"
+            "date_calculation.py in the app folder (next to the executable, project\n"
+            "root, or current folder for pip-installed calcdays). Manual input needs\n"
+            "no files and can optionally save events to date_calculation.json.\n"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
         "--config",

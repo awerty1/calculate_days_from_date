@@ -14,7 +14,6 @@ class MessageFormatter:
         self.sep_gl = "="
         self.sep_m = "-"
         self.newline = "\n"
-        self.sep_count_gl = 68
         self.sep_count_m = 48
         # Event block width (inner content width for the border/description)
         self.block_width = 80
@@ -64,12 +63,21 @@ class MessageFormatter:
         }
 
     def manual_input_warning(self):
-        """Warning about manual data entry"""
+        """Quick-start notice shown before the input mode prompt"""
+        lines = [
+            " CalcDays quick start:",
+            "  M - enter events manually (no config file needed).",
+            "  F - load events from date_calculation.json (or legacy",
+            "      date_calculation.py) in the program/current folder; or pass",
+            "      --config PATH, e.g. --config date_calculation_example.json.",
+            " IMPORTANT: Manual input data is NOT saved to the source file automatically!",
+            " You can optionally save it to a JSON config after manual input.",
+        ]
+        separator = self.sep_gl * max(len(line) for line in lines)
         return (
-            f"{Fore.YELLOW}{self.newline}{self.sep_gl * self.sep_count_gl}{self.newline}"
-            f" IMPORTANT: Manual input data is NOT saved to the source file automatically!{self.newline}"
-            f" You can optionally save it to a JSON config after manual input.{self.newline}"
-            f"{self.sep_gl * self.sep_count_gl}{self.newline}{Style.RESET_ALL}"
+            f"{Fore.YELLOW}{self.newline}{separator}{self.newline}"
+            f"{self.newline.join(lines)}{self.newline}"
+            f"{separator}{self.newline}{Style.RESET_ALL}"
         )
 
     def manual_mode_notice(self):

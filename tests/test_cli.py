@@ -80,6 +80,9 @@ class TestCliParser(unittest.TestCase):
         self.assertIn("--history-dir", text)
         self.assertIn("--ics", text)
         self.assertIn("--remind-days", text)
+        self.assertIn("First run:", text)
+        self.assertIn("date_calculation_example.json", text)
+        self.assertIn("date_calculation.json", text)
 
 
 class TestCliPaths(unittest.TestCase):
@@ -167,6 +170,7 @@ class TestCliPaths(unittest.TestCase):
         self.assertIn(cli.DEFAULT_CONFIG_JSON, message)
         self.assertIn(cli.LEGACY_CONFIG_PY, message)
         self.assertIn("--config", message)
+        self.assertIn(f"Create {cli.DEFAULT_CONFIG_JSON} there", message)
         self.assertIn(cli.EXAMPLE_CONFIG_JSON, message)
         self.assertIn(str(self.tmp_path), message)
 

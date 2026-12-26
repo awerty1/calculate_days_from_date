@@ -8,7 +8,6 @@ import textwrap
 import unittest
 from datetime import date
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 
 from colorama import Fore, Style
@@ -35,10 +34,15 @@ REMINDER = "Don't forget to pay, otherwise you'll become poorer"
 def warning_text():
     return (
         f"{YELLOW}\n"
-        "====================================================================\n"
+        "============================================================================\n"
+        " CalcDays quick start:\n"
+        "  M - enter events manually (no config file needed).\n"
+        "  F - load events from date_calculation.json (or legacy\n"
+        "      date_calculation.py) in the program/current folder; or pass\n"
+        "      --config PATH, e.g. --config date_calculation_example.json.\n"
         " IMPORTANT: Manual input data is NOT saved to the source file automatically!\n"
         " You can optionally save it to a JSON config after manual input.\n"
-        "====================================================================\n"
+        "============================================================================\n"
         f"{RESET_ALL}"
     )
 
